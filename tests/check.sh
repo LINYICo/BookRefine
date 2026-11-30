@@ -64,8 +64,15 @@ shuck check .github/workflows tests/check.sh
 python="$UV_PROJECT_ENVIRONMENT/bin/python"
 version=$("$python" -I -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("bookrefine/pyproject.toml").read_text())["project"]["version"])')
 grep -Fxq "  version: \"$version\"" bookrefine/SKILL.md
-head -n 1 RELEASES.md | grep -Fq "## v$version ("
-awk 'NR == 1 { next } /^## v[0-9]/ { exit } { print }' RELEASES.md > release-notes.md
+awk -v heading="## $version - " '
+  /^## / {
+    if (found || index($0, heading) != 1) exit
+    found = 1
+    next
+  }
+  found { print }
+  END { if (!found) exit 1 }
+' RELEASES.md > release-notes.md
 {
   echo "Source: $source"
   echo "Version: $version"

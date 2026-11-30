@@ -28,7 +28,7 @@ EDITED_AT = "2026-11-25T00:00:01Z"
 
 def _metadata_example():
     guide = (REPO_ROOT / "bookrefine/references/metadata.md").read_text(encoding="utf-8")
-    example = guide.split("## Minimal Metadata-Only Edit", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
+    example = guide.split("## Edit a title", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
     namespace = {"__name__": "metadata_example"}
     exec(compile(example.replace("/abs/path/to/bookrefine/scripts", str(SCRIPTS)), "metadata.md", "exec"), namespace)
     return namespace["edit_title"]

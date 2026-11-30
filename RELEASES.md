@@ -1,17 +1,19 @@
-## v1.6.1 (2026-11-30)
+# Releases
+
+## 1.6.1 - 2026-11-30
 
 - Check uv-managed CPython against the latest stable python.org release and derive Ruff’s target from the selected interpreter.
 - Run lint, tests, and packaging from one Git snapshot. Record the tools actually used and publish only the tested archive.
 - Restore rules for untrusted EPUBs, tool installation, EPUBCheck diagnostics, and Apple Books verification.
 
-## v1.6.0 (2026-11-30)
+## 1.6.0 - 2026-11-30
 
 - Support macOS and the latest stable Python series. Run the same lint, packaging, and integration checks locally and in CI.
 - Reject protected EPUBs during surgical edits and skip archive creation when every replacement is byte-identical.
 - Limit WeChat Reading responses to 8 MiB and reject truncated replies. Add regression coverage for oversized replies and unchanged EPUB edits.
 - Consolidate installation, editing, conversion, and validation guidance.
 
-## v1.5.9 (2026-11-27)
+## 1.5.9 - 2026-11-27
 
 ### WeChat Reading Gateway
 
@@ -25,7 +27,7 @@
 - Verified all eight read-only endpoints and five supported search scopes from the release archive. Tested ebook search continuation and Keychain set/clear with an isolated test item. All 33 local tests passed, including the EPUB and standalone archive checks.
 - A live audiobook search with a one-item page advertised more results without a cursor. The client stops with a diagnostic. Aggregate search overviews without a pagination flag return their first page without a continuation.
 
-## v1.5.8 (2026-11-26)
+## 1.5.8 - 2026-11-26
 
 ### EPUB Verification & Conversion Guidance
 
@@ -38,20 +40,20 @@
 - Share generated EPUB and PNG fixtures between the unit and integration suites. Reuse the multi-chapter EPUB 2 fixture for both body editing and migration.
 - Consolidate 13 duplicate historical release notes in `RELEASES.md`.
 
-## v1.5.7 (2026-11-26)
+## 1.5.7 - 2026-11-26
 
 - Check the saved EPUB language after conversion. Restore verified language tags when the converter shortens them or writes the process locale `C`. Use `und` when the publication language is unknown.
 - Require an explicit title choice in the metadata editing example when an EPUB contains multiple titles. Add a regression test that verifies an ambiguous edit produces no output.
 - Document temporary-directory cleanup after conversion and validation, including how to preserve requested reports.
 
-## v1.5.6 (2026-11-26)
+## 1.5.6 - 2026-11-26
 
 - Leave EPUBs untouched when the requested metadata value already matches. After an actual EPUB 3 edit, update one UTC modification timestamp, add it if absent, and report duplicates before writing.
 - Limit XML ZIP members before reading and reject file/directory name conflicts. The reading-text comparison now reports unresolved entities. Spine-only checks read package structure without parsing chapter text.
 - Stage native conversion and reconstruction outputs, then deliver verified files with no-overwrite semantics. Use the Agent client's sandbox for untrusted conversion inputs.
 - Test Python 3.13 and the latest stable Python on Ubuntu and macOS. Publish the tested Git archive with its SHA-256 and verified dependency environment.
 
-## v1.5.5 (2026-11-26)
+## 1.5.5 - 2026-11-26
 
 ### Conversion Compatibility & Delivery Guidance
 
@@ -69,7 +71,7 @@
 
 - Verified targeted Agent + tool workflows against real and derived fixtures without adding wrapper frameworks or production modules: `AZW3 → EPUB 3` (`5E → 0E`), complex 25-chapter EPUB 2 → EPUB Latest three-stage migration (`13E → 0E → 0E`), Chinese language-tag preservation (`zh-CN → zh → zh-CN`, `0E`), `epublib` resource management and `basic-v3plus2.epub` cover replacement (`0E`), Ruff, Shuck, all 16 `unittest` cases, and standalone release archive verification on Python 3.15.2 with EPUBCheck v5.4.0.
 
-## v1.5.4 (2026-11-25)
+## 1.5.4 - 2026-11-25
 
 ### Safety & Helper Fixes
 
@@ -86,7 +88,7 @@
 - Upgrade the EPUB 2 → EPUB Latest integration test in `tests/test_integration.py` to dynamically parse a multi-chapter EPUB 2 fixture's NCX (`navMap`) and XHTML 1.1 chapters rather than using pre-baked migration output, verifying all three stages (`Original source → Migrated baseline → Final output`) with EPUBCheck and source SHA-256 checks.
 - Add explicit OPF `version="3.0"`, `dc:creator`, and `dc:language` assertions to `ebook-convert` and standalone release archive conversion tests, plus a directory-entry replacement rejection regression test in `tests/test_epub_safe.py`.
 
-## v1.5.3 (2026-11-25)
+## 1.5.3 - 2026-11-25
 
 ### EPUB Latest Policy & Default Workflow
 
@@ -105,7 +107,7 @@
 - Add focused regression tests in `tests/test_epub_safe.py` and `tests/test_integration.py` for ZIP directory-entry handling (directory-only removal passes, real file removal fails, surgical replacement on archives with explicit directory entries succeeds), three-stage EPUB 2 → EPUB Latest migration + metadata editing, mixed-inline-tag body editing, and excluding `.epub` fixtures from the standalone release archive.
 - Verified end-to-end against four real open-source EPUB test books (`accessible_epub_3.epub`, `childrens-literature.epub`, `basic-v3plus2.epub`, `minimal-v2.epub`) with verified source SHA-256 preservation.
 
-## v1.5.2 (2026-11-25)
+## 1.5.2 - 2026-11-25
 
 ### Security & File Protection
 
@@ -124,7 +126,7 @@
 - Expand `tests/test_epub_safe.py` and `tests/test_integration.py` with report/log overwrite & collision tests, skipped spine-doc reporting tests, exact OPF-only metadata diff checks, multi-chapter + image format conversion tests, and full standalone release archive verification covering metadata editing, body editing, conversion, and EPUBCheck.
 - Update `README.md` with a functional Markdown download link for `v1.5.2`.
 
-## v1.5.1 (2026-11-25)
+## 1.5.1 - 2026-11-25
 
 ### Security & Safety
 
@@ -142,7 +144,7 @@
 - Refine `SKILL.md`, all four `references/*.md` guides, `agents/openai.yaml`, and `README.md` with clearer mandatory safety boundaries, tested examples, and accurate EPUB 2 → EPUB 3 migration guidance.
 - Upgrade `tests/test_epub_safe.py` and `tests/test_integration.py` with genuinely valid PNG fixtures, bilingual (Chinese + English) EPUB 2 and EPUB 3 fixtures, source-overwrite and fidelity regression tests, and standalone `uv` execution tests of the official release archive.
 
-## v1.5.0 (2026-11-25)
+## 1.5.0 - 2026-11-25
 
 ### Breaking Changes
 
@@ -157,7 +159,7 @@
 - Rewrite `SKILL.md` as a concise agent workflow entry point and reorganize references into four on-demand guides: `metadata.md`, `editing.md`, `conversion.md`, and `validation.md`.
 - Rebuild the `unittest` suite around core safety helpers and real end-to-end integration tests for `epublib` metadata editing, `BeautifulSoup`/`lxml` body editing, `ebook-convert` format conversion, EPUBCheck validation, and the integrity of the official release archive.
 
-## v1.4.2 (2026-11-25)
+## 1.4.2 - 2026-11-25
 
 ### Fixes
 
@@ -172,7 +174,7 @@
 - Harden `audit.py`: safely skip XML comments and processing instructions, detect duplicate XHTML element IDs, check EPUB 2 missing NCX / `spine/@toc` and EPUB 3 empty TOC, validate real image integrity (PNG/JPEG/GIF/WebP/SVG) and manifest MIME matches, enforce Apple Books 5.6M pixel limits on both covers and inline images, parse CSS comments/`@import`/inline `style`, separate normal external hyperlinks from runtime remote resources, parse multi-token `epub:type`, and separate structural integrity, EPUBCheck conformance, content fidelity, reader compatibility, and unverified checks.
 - Add real subprocess and virtual-environment integration tests (`tests/test_integration.py`) covering dual venvs sharing one base Python, broken `lxml` imports, cross-process `--python` persistence, and full `status`/`inspect`/`audit`/`apply`/`verify` workflows extracted from the official release archive.
 
-## v1.4.1 (2026-11-25)
+## 1.4.1 - 2026-11-25
 
 ### Features
 
@@ -191,7 +193,7 @@
 - Keep dependencies unconstrained (`Latest`) in `pyproject.toml`, lower core `requires-python` to `>=3.11`, and separate core (`lxml`) from optional EPUB processing dependencies (`beautifulsoup4`, `epublib` on Python 3.13+, `ebook-convert` on Python 3.12+).
 - Expand `unittest` coverage across multi-Python/ABI isolation, read-only `status`, unauthorized system installs, offline rollback, concurrent config recovery, EPUB 2/3 quality audits, XXE/duplicate ZIP safety, and standalone Release ZIP execution.
 
-## v1.4.0 (2026-11-25)
+## 1.4.0 - 2026-11-25
 
 ### Features
 
@@ -205,7 +207,7 @@
 - Remove all `EbookLib` references and standardize on `epublib`.
 - Add `ruff.toml` and `shuck.toml` configurations and integrate Ruff and Shuck checks into GitHub Actions CI.
 
-## v1.3.0 (2026-11-22)
+## 1.3.0 - 2026-11-22
 
 ### Features
 
@@ -220,7 +222,7 @@
 - Match cover artwork to the ISBN, publisher, and edition, comparing original-resolution candidates and recording the selected cover's source and dimensions.
 - Distinguish the print edition's ISBN from the EPUB's own identifier when updating bibliographic metadata.
 
-## v1.2.0 (2026-11-22)
+## 1.2.0 - 2026-11-22
 
 ### Features
 
@@ -237,7 +239,7 @@
 
 - Add GitHub Actions coverage for the editing workflow, validator diagnostics, and monthly maintenance.
 
-## v1.1.0 (2026-11-21)
+## 1.1.0 - 2026-11-21
 
 ### Features
 
@@ -252,7 +254,7 @@
 
 - Add guidance for EPUB 3 migration, Apple Books landmarks, semantic footnotes, and cover replacement.
 
-## v1.0.0 (2026-11-20)
+## 1.0.0 - 2026-11-20
 
 ### Features
 
