@@ -6,14 +6,15 @@ BookRefine is a macOS Agent Skill for inspecting, editing, converting, and valid
 
 Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip) and copy `bookrefine/` into your client’s skills directory, such as `~/.agents/skills/` for Codex.
 
-Use [Python](https://www.python.org/downloads/macos/) and [uv](https://docs.astral.sh/uv/getting-started/installation/) `Latest`. Install [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) and [Java](https://adoptium.net/) `Latest` for conformance validation. From the installed skill directory, run:
+Use [uv](https://docs.astral.sh/uv/getting-started/installation/) `Latest`. Install [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) and [Java](https://adoptium.net/) `Latest` for conformance validation and make both commands available on `PATH`. From the installed skill directory, run:
 
 ```sh
-uv sync --upgrade
+uv python install cpython --upgrade --no-bin
+uv sync --managed-python --python "$(uv python find --no-project --managed-python cpython)" --upgrade
 epubcheck --version
 ```
 
-Runtime dependencies use compatible stable releases of `epublib`, `beautifulsoup4`, `lxml`, `ebook-convert`, and `keyring` (`Latest`). EPUB output targets the [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/) `Latest`.
+[CPython](https://www.python.org/downloads/macos/) and runtime dependencies use compatible stable releases of `epublib`, `beautifulsoup4`, `lxml`, `ebook-convert`, and `keyring` (`Latest`). EPUB output targets the [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/) `Latest`.
 
 ## Use
 
@@ -29,8 +30,8 @@ On macOS, install `Latest` [Shuck](https://github.com/ewhauser/shuck/releases/la
 sh tests/check.sh
 ```
 
-The script refreshes dependencies and Ruff, runs lint and formatting checks, and tests a standalone ZIP built from `HEAD`. To test an archive of staged changes, run `sh tests/check.sh "$(git write-tree)"`. Keep local book fixtures in `tests/Testfile/`.
+The script checks, tests, and packages a clean Git snapshot of `HEAD`. To check staged changes, run `sh tests/check.sh "$(git write-tree)"`. The resulting ZIP, SHA-256, and tool versions identify the exact tested snapshot. Keep local book fixtures in `tests/Testfile/`.
 
-CI checks upstream stable releases weekly. Dependabot tracks pinned GitHub Actions. When the stable Python series changes, update `requires-python` and Ruff’s target together before releasing. A matching `Release vX.Y.Z` commit on `main` or tag triggers publication after checks pass. Update the version in `bookrefine/pyproject.toml`, `bookrefine/SKILL.md`, and [RELEASES.md](RELEASES.md).
+The check upgrades uv-managed CPython and compares it with the current stable release on python.org. It refreshes the dependencies and runs Ruff from the tested environment using its Python target. When the stable Python series changes, update `requires-python` in `bookrefine/pyproject.toml`. Weekly CI exercises upstream releases, and Dependabot tracks pinned GitHub Actions. A matching `Release vX.Y.Z` commit on `main` or tag triggers publication after checks pass. Update the version in `bookrefine/pyproject.toml`, `bookrefine/SKILL.md`, and [RELEASES.md](RELEASES.md).
 
 [MIT License](LICENSE)

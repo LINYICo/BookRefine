@@ -1,3 +1,9 @@
+## v1.6.1 (2026-11-30)
+
+- Check uv-managed CPython against the latest stable python.org release and derive Ruff’s target from the selected interpreter.
+- Run lint, tests, and packaging from one Git snapshot. Record the tools actually used and publish only the tested archive.
+- Restore rules for untrusted EPUBs, tool installation, EPUBCheck diagnostics, and Apple Books verification.
+
 ## v1.6.0 (2026-11-30)
 
 - Support macOS and the latest stable Python series. Run the same lint, packaging, and integration checks locally and in CI.

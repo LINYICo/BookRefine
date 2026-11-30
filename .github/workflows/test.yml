@@ -15,11 +15,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        id: python
-        with:
-          python-version: "3.x"
-          check-latest: true
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
         with:
           version: latest
@@ -40,66 +35,22 @@ jobs:
           mode: setup
           shuck-version: ${{ steps.shuck.outputs.version }}
       - name: Install latest official EPUBCheck (SHA-256 verified)
-        shell: bash
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          python - <<'PY'
-          import hashlib
-          import json
-          import os
-          import pathlib
-          import shutil
-          import urllib.request
-          import zipfile
-
-          dest = pathlib.Path(os.environ["RUNNER_TEMP"])
-          headers = {"Accept": "application/vnd.github+json", "User-Agent": "bookrefine-ci"}
-          if token := os.environ.get("GH_TOKEN"):
-              headers["Authorization"] = f"Bearer {token}"
-          req = urllib.request.Request("https://api.github.com/repos/w3c/epubcheck/releases/latest", headers=headers)
-          with urllib.request.urlopen(req, timeout=45) as resp:
-              release = json.load(resp)
-          tag = release["tag_name"]
-          name = f"epubcheck-{tag.removeprefix('v')}"
-          asset = next(a for a in release["assets"] if a["name"] == f"{name}.zip")
-          digest = asset.get("digest") or ""
-          if not digest.startswith("sha256:"):
-              raise SystemExit(f"Missing official SHA-256 digest for {asset['name']}: {digest!r}")
-          expected = digest.removeprefix("sha256:")
-          bundle = dest / "epubcheck.zip"
-          dl_req = urllib.request.Request(asset["browser_download_url"], headers={"User-Agent": "bookrefine-ci"})
-          with urllib.request.urlopen(dl_req, timeout=120) as resp, bundle.open("wb") as out:
-              shutil.copyfileobj(resp, out)
-          actual = hashlib.sha256(bundle.read_bytes()).hexdigest()
-          if actual != expected:
-              raise SystemExit(f"EPUBCheck SHA-256 mismatch: expected {expected}, got {actual}")
-          with zipfile.ZipFile(bundle) as zf:
-              zf.extractall(dest)
-          launcher = dest / "epubcheck"
-          launcher.write_text(f'#!/bin/sh\nexec java -jar "{dest / name / "epubcheck.jar"}" "$@"\n', encoding="utf-8")
-          launcher.chmod(0o755)
-          print(f"Installed official EPUBCheck {tag} (sha256 verified)")
-          PY
+          asset=$(gh api repos/w3c/epubcheck/releases/latest --jq '
+            .assets[] | select(.name | test("^epubcheck-[0-9.]+\\.zip$")) |
+            [.name, .digest, .browser_download_url] | @tsv')
+          IFS=$'\t' read -r name digest url <<< "$asset"
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          curl -fsSL --max-time 120 "$url" -o "$RUNNER_TEMP/$name"
+          printf '%s  %s\n' "${digest#sha256:}" "$RUNNER_TEMP/$name" | shasum -a 256 -c
+          unzip -q "$RUNNER_TEMP/$name" -d "$RUNNER_TEMP"
+          printf '#!/bin/sh\nexec java -jar "%s" "$@"\n' "$RUNNER_TEMP/${name%.zip}/epubcheck.jar" > "$RUNNER_TEMP/epubcheck"
+          chmod +x "$RUNNER_TEMP/epubcheck"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Check and test
-        env:
-          UV_PYTHON: ${{ steps.python.outputs.python-path }}
+      - name: Check, test and package the Git snapshot
         run: sh tests/check.sh "$GITHUB_SHA"
-      - name: Record the tested release archive
-        run: |
-          shasum -a 256 BookRefine.zip > BookRefine.zip.sha256
-          {
-            echo "Commit: $GITHUB_SHA"
-            sw_vers
-            python --version
-            uv --version
-            uvx ruff --version
-            shuck --version
-            java -version 2>&1
-            epubcheck --version
-            uv pip freeze --python bookrefine/.venv
-          } > release-environment.txt
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: tested-release
@@ -107,6 +58,7 @@ jobs:
             BookRefine.zip
             BookRefine.zip.sha256
             release-environment.txt
+            release-notes.md
           if-no-files-found: error
   release:
     needs: test
@@ -117,13 +69,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
-        with:
-          python-version: "3.x"
-          check-latest: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: tested-release
@@ -131,19 +76,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          HEAD_MESSAGE: ${{ github.event.head_commit.message }}
         run: |
           shasum -a 256 -c BookRefine.zip.sha256
-          version=$(python -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("bookrefine/pyproject.toml").read_text())["project"]["version"])')
+          grep -Fxq "Source: $GITHUB_SHA" release-environment.txt
+          version=$(sed -n 's/^Version: //p' release-environment.txt)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           tag="v$version"
-          grep -Fxq "  version: \"$version\"" bookrefine/SKILL.md
-          head -n 1 RELEASES.md | grep -Fq "## $tag ("
-          awk 'NR == 1 { next } /^## v[0-9]/ { exit } { print }' RELEASES.md > release-notes.md
           if [ "$GITHUB_REF_TYPE" = tag ]; then
             test "$GITHUB_REF_NAME" = "$tag"
           else
-            test "$(git log -1 --format=%s)" = "Release $tag"
+            test "${HEAD_MESSAGE%%$'\n'*}" = "Release $tag"
           fi
-          tagged_commit=$(git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" | tail -n 1 | cut -f1)
+          refs=$(git ls-remote "$GITHUB_SERVER_URL/$GH_REPO.git" "refs/tags/$tag" "refs/tags/$tag^{}")
+          tagged_commit=$(printf '%s\n' "$refs" | tail -n 1 | cut -f1)
           test -z "$tagged_commit" || test "$tagged_commit" = "$GITHUB_SHA"
           gh release create "$tag" BookRefine.zip BookRefine.zip.sha256 release-environment.txt \
             --target "$GITHUB_SHA" --title "$tag" --notes-file release-notes.md --latest

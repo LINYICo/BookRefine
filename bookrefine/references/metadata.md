@@ -81,4 +81,4 @@ def edit_title(src: Path, out: Path, verified_title: str) -> bool:
 
 ## Cover Replacement
 
-Match the exact edition and check the dimensions against the target reader’s requirements. Use `replace_members()` when replacing an existing cover asset. For a new asset, update its manifest entry and cover XHTML references. Check for duplicate `cover-image` properties after using `epublib` and keep prior assets that retained content references. Verify media type, reading order, and conformance before delivery.
+Match the exact edition and check the dimensions against the target reader’s requirements. For Apple Books, follow the [embedded and storefront cover guidance](validation.md#apple-books). Use `replace_members()` when replacing an existing cover asset. For a new asset, update its manifest entry and cover XHTML references. Check for duplicate `cover-image` properties after using `epublib` and keep prior assets that retained content references. Verify media type, reading order, and conformance before delivery.
