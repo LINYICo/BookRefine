@@ -1,5 +1,5 @@
 [project]
-name = "blackflame"
+name = "BookRefine"
 version = "1.5.9"
 description = "Agent-first skill for EPUB metadata, editing, format conversion, deterministic validation, and read-only WeChat Reading queries."
 requires-python = ">=3.13"

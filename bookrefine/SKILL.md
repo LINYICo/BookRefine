@@ -1,12 +1,12 @@
 ---
-name: blackflame
+name: bookrefine
 description: Agent-first skill for EPUB Latest metadata management, content and structural editing, automatic EPUB 2 migration, format conversion, and deterministic validation. Use when asked to inspect or fix EPUB metadata, proofread XHTML, remove promotional inserts, replace covers, repair navigation or footnotes, migrate EPUB 2 to EPUB Latest, optimize Apple Books compatibility, convert e-book formats, or query WeChat Reading (微信读书) books, shelf, reading progress, highlights and personal thoughts.
 license: MIT
 metadata:
   version: "1.5.9"
 ---
 
-# Blackflame
+# BookRefine
 
 ## EPUB Latest Policy
 
@@ -46,9 +46,9 @@ Dependencies live in `pyproject.toml` (Python `Latest`, `>=3.13`; `epublib`, `be
 
 - Reuse an already-working Python 3.13+, `uv`, package environment, and `epubcheck` during ordinary tasks.
 - Always pass the absolute skill path when running from another working directory:
-  - `uv sync --project /abs/path/to/blackflame` (when packages are missing)
-  - `uv run --project /abs/path/to/blackflame --no-sync python ...` / `ebook-convert ...`
-  - `sys.path.insert(0, "/abs/path/to/blackflame/scripts"); import epub_safe`
+  - `uv sync --project /abs/path/to/bookrefine` (when packages are missing)
+  - `uv run --project /abs/path/to/bookrefine --no-sync python ...` / `ebook-convert ...`
+  - `sys.path.insert(0, "/abs/path/to/bookrefine/scripts"); import epub_safe`
 - Obtain user approval before installing missing system-level tools (`uv`, Python 3.13+, Java, `epubcheck`).
 
 ## Task Routing & Tool Selection

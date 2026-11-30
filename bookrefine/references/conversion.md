@@ -10,17 +10,17 @@ Per [SKILL.md](../SKILL.md), conversions targeting EPUB default to **EPUB Latest
 2. Check supported flags for the format pair first (`-h`), then invoke directly from the skill environment. Run the following commands from a private staging directory as described in [Candidate Files and Delivery](validation.md#candidate-files-and-delivery), with source paths pointing to the approved inputs:
 
 ```sh
-uv run --project /abs/path/to/blackflame --no-sync ebook-convert input.ext output.ext -h
+uv run --project /abs/path/to/bookrefine --no-sync ebook-convert input.ext output.ext -h
 
 # Convert to EPUB Latest (currently pass --epub-version 3; verify actual OPF version afterward)
-uv run --project /abs/path/to/blackflame --no-sync ebook-convert /abs/path/to/source.docx candidate.epub --epub-version 3
+uv run --project /abs/path/to/bookrefine --no-sync ebook-convert /abs/path/to/source.docx candidate.epub --epub-version 3
 
 # Convert TXT/Markdown/HTML to EPUB with verified metadata (never guess from first line or fabricate fields)
-uv run --project /abs/path/to/blackflame --no-sync ebook-convert /abs/path/to/source.txt candidate.epub \
+uv run --project /abs/path/to/bookrefine --no-sync ebook-convert /abs/path/to/source.txt candidate.epub \
   --epub-version 3 --title "Verified Title" --authors "Verified Author" --language zh
 
 # Convert EPUB to TXT or DOCX
-uv run --project /abs/path/to/blackflame --no-sync ebook-convert /abs/path/to/source.epub candidate.txt
+uv run --project /abs/path/to/bookrefine --no-sync ebook-convert /abs/path/to/source.epub candidate.txt
 ```
 
 3. **Use verified source metadata.** For TXT, Markdown, or bare HTML, pass verified `--title`, `--authors`, and `--language` values. Leave unknown titles and authors unspecified. Check that the converter did not use a body line as the title.

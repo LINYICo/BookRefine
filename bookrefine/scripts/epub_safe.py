@@ -318,7 +318,7 @@ def replace_members(
     _require(bool(replacements), "Replacements mapping must not be empty")
     source_digest = sha256_file(source)
 
-    with TemporaryDirectory(prefix=".blackflame-", dir=output.parent) as tmp:
+    with TemporaryDirectory(prefix=".bookrefine-", dir=output.parent) as tmp:
         staged = Path(tmp) / "candidate.epub"
         with source.open("rb") as stream, ZipFile(stream) as archive:
             names = check_zip(archive, stream)
@@ -495,7 +495,7 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
     relative_book = book_resolved.relative_to(cwd).as_posix() if book_resolved.is_relative_to(cwd) else None
     container_paths = {str(book_resolved), unquote(book_resolved.as_uri())}
     report.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix=".blackflame-check-", dir=report.parent) as tmp:
+    with TemporaryDirectory(prefix=".bookrefine-check-", dir=report.parent) as tmp:
         fresh = Path(tmp) / "result.json"
         proc = subprocess.run(
             [executable, "--maxOfEachMessage", "unlimited", "--json", str(fresh), str(book_resolved)],

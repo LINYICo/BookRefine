@@ -5,7 +5,7 @@ import os
 import sys
 import warnings
 
-SERVICE = "Blackflame.WeRead"
+SERVICE = "BookRefine.WeRead"
 ACCOUNT = "api-key"
 
 

@@ -32,7 +32,7 @@ from pathlib import Path
 from zipfile import ZipFile
 from lxml import etree
 
-sys.path.insert(0, "/abs/path/to/blackflame/scripts")
+sys.path.insert(0, "/abs/path/to/bookrefine/scripts")
 import epub_safe
 
 

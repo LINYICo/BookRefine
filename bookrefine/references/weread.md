@@ -1,6 +1,6 @@
 # 微信读书
 
-通过同一个 Skill 发起请求，例如「用 $blackflame 搜一下刘慈欣的书」「用 $blackflame 看我的书架」「用 $blackflame 查看《三体》的阅读进度和个人笔记」。用户给出书名时先搜索并确认匹配的版本，后续复用返回的 bookId。
+通过同一个 Skill 发起请求，例如「用 $bookrefine 搜一下刘慈欣的书」「用 $bookrefine 看我的书架」「用 $bookrefine 查看《三体》的阅读进度和个人笔记」。用户给出书名时先搜索并确认匹配的版本，后续复用返回的 bookId。
 
 ## 凭证
 
@@ -12,11 +12,11 @@ uv run --no-sync python -m scripts.weread.cli auth set
 uv run --no-sync python -m scripts.weread.cli auth verify
 ```
 
-macOS 的 set 和 clear 操作系统钥匙串中 Blackflame.WeRead 的 api-key 项。各平台均优先读取进程环境中的 WEREAD_API_KEY，可由密钥管理器注入；macOS 的 set 也可从此变量写入钥匙串。仅在用户要求移除已保存凭证时运行 `auth clear`。清除后仍需在提供环境变量的位置移除它，当前 shell 可用 `unset WEREAD_API_KEY`。verify 读取一条笔记本概览，仅输出验证结果。
+macOS 的 set 和 clear 操作系统钥匙串中 BookRefine.WeRead 的 api-key 项。若升级前使用旧版钥匙串项，请重新运行 `auth set` 将凭证保存到新项。各平台均优先读取进程环境中的 WEREAD_API_KEY，可由密钥管理器注入；macOS 的 set 也可从此变量写入钥匙串。仅在用户要求移除已保存凭证时运行 `auth clear`。清除后仍需在提供环境变量的位置移除它，当前 shell 可用 `unset WEREAD_API_KEY`。verify 读取一条笔记本概览，仅输出验证结果。
 
 ## 查询
 
-以下命令从 Skill 目录运行。从其他目录调用时使用 `uv run --directory /abs/path/to/blackflame --no-sync python -m scripts.weread.cli ...`。
+以下命令从 Skill 目录运行。从其他目录调用时使用 `uv run --directory /abs/path/to/bookrefine --no-sync python -m scripts.weread.cli ...`。
 
 ```sh
 uv run --no-sync python -m scripts.weread.cli search '刘慈欣' --scope 10 --context '帮我找刘慈欣的书'

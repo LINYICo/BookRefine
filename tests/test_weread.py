@@ -5,7 +5,7 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from unittest.mock import patch
 
-from blackflame.scripts.weread import auth, cli, client
+from bookrefine.scripts.weread import auth, cli, client
 
 KEY = "wrk-" + "fixture"
 

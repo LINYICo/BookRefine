@@ -1,4 +1,4 @@
-"""Real integration tests for epublib, BeautifulSoup4, lxml, ebook-convert, EPUBCheck, and Blackflame.zip."""
+"""Real integration tests for epublib, BeautifulSoup4, lxml, ebook-convert, EPUBCheck, and BookRefine.zip."""
 
 import hashlib
 import os
@@ -15,7 +15,7 @@ from epublib import EPUB
 from lxml import etree
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = REPO_ROOT / "blackflame/scripts"
+SCRIPTS = REPO_ROOT / "bookrefine/scripts"
 sys.path.insert(0, str(SCRIPTS))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -23,17 +23,17 @@ from epub_fixtures import DC_NS, NCX_NS, make_bilingual_epub3, make_multichapter
 
 import epub_safe
 
-REQUIRE_EPUBCHECK = os.environ.get("BLACKFLAME_REQUIRE_EPUBCHECK") == "1"
-REQUIRE_RELEASE_ZIP = os.environ.get("BLACKFLAME_REQUIRE_RELEASE_ZIP") == "1"
+REQUIRE_EPUBCHECK = os.environ.get("BOOKREFINE_REQUIRE_EPUBCHECK") == "1"
+REQUIRE_RELEASE_ZIP = os.environ.get("BOOKREFINE_REQUIRE_RELEASE_ZIP") == "1"
 MODIFIED = f".//{{{epub_safe.OPF}}}meta[@property='dcterms:modified']"
 EDITED_AT = "2026-11-25T00:00:01Z"
 
 
 def _metadata_example():
-    guide = (REPO_ROOT / "blackflame/references/metadata.md").read_text(encoding="utf-8")
+    guide = (REPO_ROOT / "bookrefine/references/metadata.md").read_text(encoding="utf-8")
     example = guide.split("## Minimal Metadata-Only Edit", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
     namespace = {"__name__": "metadata_example"}
-    exec(compile(example.replace("/abs/path/to/blackflame/scripts", str(SCRIPTS)), "metadata.md", "exec"), namespace)
+    exec(compile(example.replace("/abs/path/to/bookrefine/scripts", str(SCRIPTS)), "metadata.md", "exec"), namespace)
     return namespace["edit_title"]
 
 
@@ -515,11 +515,11 @@ class RealToolIntegrationTests(unittest.TestCase):
 
 class OfficialReleaseZipTests(unittest.TestCase):
     def test_official_release_zip_installs_and_runs_independently_with_uv(self):
-        official_zip = REPO_ROOT / "Blackflame.zip"
+        official_zip = REPO_ROOT / "BookRefine.zip"
         if not official_zip.is_file():
             if REQUIRE_RELEASE_ZIP:
                 self.fail(f"Required official release artifact missing: {official_zip}")
-            self.skipTest("Blackflame.zip not built locally; build it before release verification")
+            self.skipTest("BookRefine.zip not built locally; build it before release verification")
 
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -527,19 +527,19 @@ class OfficialReleaseZipTests(unittest.TestCase):
                 names = set(zf.namelist())
                 required = {
                     "LICENSE",
-                    "blackflame/SKILL.md",
-                    "blackflame/pyproject.toml",
-                    "blackflame/agents/openai.yaml",
-                    "blackflame/references/metadata.md",
-                    "blackflame/references/editing.md",
-                    "blackflame/references/conversion.md",
-                    "blackflame/references/validation.md",
-                    "blackflame/references/weread.md",
-                    "blackflame/scripts/weread/__init__.py",
-                    "blackflame/scripts/weread/auth.py",
-                    "blackflame/scripts/weread/client.py",
-                    "blackflame/scripts/weread/cli.py",
-                    "blackflame/scripts/epub_safe.py",
+                    "bookrefine/SKILL.md",
+                    "bookrefine/pyproject.toml",
+                    "bookrefine/agents/openai.yaml",
+                    "bookrefine/references/metadata.md",
+                    "bookrefine/references/editing.md",
+                    "bookrefine/references/conversion.md",
+                    "bookrefine/references/validation.md",
+                    "bookrefine/references/weread.md",
+                    "bookrefine/scripts/weread/__init__.py",
+                    "bookrefine/scripts/weread/auth.py",
+                    "bookrefine/scripts/weread/client.py",
+                    "bookrefine/scripts/weread/cli.py",
+                    "bookrefine/scripts/epub_safe.py",
                 }
                 self.assertTrue(required.issubset(names), f"Missing files: {required - names}")
                 license_text = zf.read("LICENSE").decode("utf-8")
@@ -548,11 +548,11 @@ class OfficialReleaseZipTests(unittest.TestCase):
                 forbidden = ("__pycache__", ".venv", "tests/", "skill.py", "runtime.py", "audit.py", "uv.lock", ".epub")
                 for name in names:
                     for marker in forbidden:
-                        self.assertNotIn(marker, name, f"Forbidden entry in Blackflame.zip: {name}")
+                        self.assertNotIn(marker, name, f"Forbidden entry in BookRefine.zip: {name}")
                 extract_dir = root / "standalone"
                 zf.extractall(extract_dir)
 
-            skill_dir = extract_dir / "blackflame"
+            skill_dir = extract_dir / "bookrefine"
             uv_exe = shutil.which("uv")
             self.assertIsNotNone(uv_exe, "uv must be available to verify standalone skill dependency setup")
 

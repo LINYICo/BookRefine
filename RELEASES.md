@@ -50,11 +50,11 @@
 
 - Update `references/editing.md` and `references/validation.md` to clarify that valid legacy NCX files are retained by default during EPUB 2 → EPUB Latest migration, while defective NCX entries (such as empty `<content src=""/>` or conflicting/gapped `playOrder` values) should be repaired according to chapter semantics and synchronized with `nav.xhtml` and the primary identifier rather than preserved broken.
 - Update `references/metadata.md` with cover-replacement and duplicate `cover-image` protection guidance: prefer `lxml` + `epub_safe.replace_members()` for replacing existing cover assets, guard against duplicate `cover-image` manifest declarations when adding covers via `epublib`, retain images still referenced elsewhere, update `dcterms:modified`, and validate with EPUBCheck.
-- Protect local test resources by adding `/tests/Testfile/` to `.gitignore` so non-EPUB fixtures, derived samples, and acceptance reports are never tracked by Git or packaged into `Blackflame.zip`.
+- Protect local test resources by adding `/tests/Testfile/` to `.gitignore` so non-EPUB fixtures, derived samples, and acceptance reports are never tracked by Git or packaged into the standalone release archive.
 
 ### Real-World Regression Verification
 
-- Verified targeted Agent + tool workflows against real and derived fixtures without adding wrapper frameworks or production modules: `AZW3 → EPUB 3` (`5E → 0E`), complex 25-chapter EPUB 2 → EPUB Latest three-stage migration (`13E → 0E → 0E`), Chinese language-tag preservation (`zh-CN → zh → zh-CN`, `0E`), `epublib` resource management and `basic-v3plus2.epub` cover replacement (`0E`), Ruff, Shuck, all 16 `unittest` cases, and standalone `Blackflame.zip` verification on Python 3.15.2 with EPUBCheck v5.4.0.
+- Verified targeted Agent + tool workflows against real and derived fixtures without adding wrapper frameworks or production modules: `AZW3 → EPUB 3` (`5E → 0E`), complex 25-chapter EPUB 2 → EPUB Latest three-stage migration (`13E → 0E → 0E`), Chinese language-tag preservation (`zh-CN → zh → zh-CN`, `0E`), `epublib` resource management and `basic-v3plus2.epub` cover replacement (`0E`), Ruff, Shuck, all 16 `unittest` cases, and standalone release archive verification on Python 3.15.2 with EPUBCheck v5.4.0.
 
 ## v1.5.4 (2026-11-25)
 
@@ -71,7 +71,7 @@
 ### Testing Improvements
 
 - Upgrade the EPUB 2 → EPUB Latest integration test in `tests/test_integration.py` to dynamically parse a multi-chapter EPUB 2 fixture's NCX (`navMap`) and XHTML 1.1 chapters rather than using pre-baked migration output, verifying all three stages (`Original source → Migrated baseline → Final output`) with EPUBCheck and source SHA-256 checks.
-- Add explicit OPF `version="3.0"`, `dc:creator`, and `dc:language` assertions to `ebook-convert` and standalone `Blackflame.zip` conversion tests, plus a directory-entry replacement rejection regression test in `tests/test_epub_safe.py`.
+- Add explicit OPF `version="3.0"`, `dc:creator`, and `dc:language` assertions to `ebook-convert` and standalone release archive conversion tests, plus a directory-entry replacement rejection regression test in `tests/test_epub_safe.py`.
 
 ## v1.5.3 (2026-11-25)
 
@@ -89,7 +89,7 @@
 
 ### Regression Tests & Real-World Verification
 
-- Add focused regression tests in `tests/test_epub_safe.py` and `tests/test_integration.py` for ZIP directory-entry handling (directory-only removal passes, real file removal fails, surgical replacement on archives with explicit directory entries succeeds), three-stage EPUB 2 → EPUB Latest migration + metadata editing, mixed-inline-tag body editing, and excluding `.epub` fixtures from `Blackflame.zip`.
+- Add focused regression tests in `tests/test_epub_safe.py` and `tests/test_integration.py` for ZIP directory-entry handling (directory-only removal passes, real file removal fails, surgical replacement on archives with explicit directory entries succeeds), three-stage EPUB 2 → EPUB Latest migration + metadata editing, mixed-inline-tag body editing, and excluding `.epub` fixtures from the standalone release archive.
 - Verified end-to-end against four real open-source EPUB test books (`accessible_epub_3.epub`, `childrens-literature.epub`, `basic-v3plus2.epub`, `minimal-v2.epub`) with verified source SHA-256 preservation.
 
 ## v1.5.2 (2026-11-25)
@@ -107,8 +107,8 @@
 
 ### Packaging, CI & Testing
 
-- Include the full MIT `LICENSE` in `Blackflame.zip` and print the built archive's SHA-256 digest in CI.
-- Expand `tests/test_epub_safe.py` and `tests/test_integration.py` with report/log overwrite & collision tests, skipped spine-doc reporting tests, exact OPF-only metadata diff checks, multi-chapter + image format conversion tests, and full standalone `Blackflame.zip` verification covering metadata editing, body editing, conversion, and EPUBCheck.
+- Include the full MIT `LICENSE` in the standalone release archive and print the built archive's SHA-256 digest in CI.
+- Expand `tests/test_epub_safe.py` and `tests/test_integration.py` with report/log overwrite & collision tests, skipped spine-doc reporting tests, exact OPF-only metadata diff checks, multi-chapter + image format conversion tests, and full standalone release archive verification covering metadata editing, body editing, conversion, and EPUBCheck.
 - Update `README.md` with a functional Markdown download link for `v1.5.2`.
 
 ## v1.5.1 (2026-11-25)
@@ -125,24 +125,24 @@
 
 ### CI, Documentation & Testing
 
-- Update GitHub Actions CI to install the latest official stable EPUBCheck release with verified GitHub Release SHA-256 digests, log actual Python/package/EPUBCheck versions, and build and verify the official `Blackflame.zip` artifact in CI.
+- Update GitHub Actions CI to install the latest official stable EPUBCheck release with verified GitHub Release SHA-256 digests, log actual Python/package/EPUBCheck versions, and build and verify the official release archive in CI.
 - Refine `SKILL.md`, all four `references/*.md` guides, `agents/openai.yaml`, and `README.md` with clearer mandatory safety boundaries, tested examples, and accurate EPUB 2 → EPUB 3 migration guidance.
-- Upgrade `tests/test_epub_safe.py` and `tests/test_integration.py` with genuinely valid PNG fixtures, bilingual (Chinese + English) EPUB 2 and EPUB 3 fixtures, source-overwrite and fidelity regression tests, and standalone `uv` execution tests of the official `Blackflame.zip`.
+- Upgrade `tests/test_epub_safe.py` and `tests/test_integration.py` with genuinely valid PNG fixtures, bilingual (Chinese + English) EPUB 2 and EPUB 3 fixtures, source-overwrite and fidelity regression tests, and standalone `uv` execution tests of the official release archive.
 
 ## v1.5.0 (2026-11-25)
 
 ### Breaking Changes
 
-- Redesign Blackflame as an agent-first skill rather than a custom CLI or environment manager.
+- Redesign the project as an agent-first skill rather than a custom CLI or environment manager.
 - Remove the custom CLI subcommands (`status`, `setup`, `configure`, `update`, `run`, `python`, `inspect`, `audit`, `apply`, `verify`) and self-built environment management modules (`skill.py`, `runtime.py`, `bootstrap.py`, `maintenance.py`, `settings.py`).
 - Remove the standalone `audit.py`, `publication.py`, `edit_plan.py`, `epub_patch.py`, and `validation.py` wrappers in favor of direct agent use of `epublib`, `beautifulsoup4`, `lxml`, `ebook-convert`, and `EPUBCheck`.
 
 ### Architecture & Features
 
-- Consolidate deterministic safety and verification primitives into a single focused helper module (`blackflame/scripts/epub_safe.py`): strict XML parsing (XXE/DTD disabled), ZIP container security checks, atomic surgical member replacement with SHA-256 verification, before/after spine & reading-text fidelity comparison, image dimension checks, and EPUBCheck diagnostic diffing.
-- Move the single `pyproject.toml` into `blackflame/pyproject.toml` (Python 3.13+, unconstrained `Latest` dependencies: `epublib`, `beautifulsoup4`, `lxml`, `ebook-convert`) so `Blackflame.zip` is self-contained for `uv`.
-- Rewrite `blackflame/SKILL.md` as a concise agent workflow entry point and reorganize references into four on-demand guides: `metadata.md`, `editing.md`, `conversion.md`, and `validation.md`.
-- Rebuild the `unittest` suite around core safety helpers and real end-to-end integration tests for `epublib` metadata editing, `BeautifulSoup`/`lxml` body editing, `ebook-convert` format conversion, EPUBCheck validation, and official `Blackflame.zip` packaging integrity.
+- Consolidate deterministic safety and verification primitives into a single focused helper module (`scripts/epub_safe.py`): strict XML parsing (XXE/DTD disabled), ZIP container security checks, atomic surgical member replacement with SHA-256 verification, before/after spine & reading-text fidelity comparison, image dimension checks, and EPUBCheck diagnostic diffing.
+- Move the single `pyproject.toml` into `pyproject.toml` (Python 3.13+, unconstrained `Latest` dependencies: `epublib`, `beautifulsoup4`, `lxml`, `ebook-convert`) so the standalone release archive is self-contained for `uv`.
+- Rewrite `SKILL.md` as a concise agent workflow entry point and reorganize references into four on-demand guides: `metadata.md`, `editing.md`, `conversion.md`, and `validation.md`.
+- Rebuild the `unittest` suite around core safety helpers and real end-to-end integration tests for `epublib` metadata editing, `BeautifulSoup`/`lxml` body editing, `ebook-convert` format conversion, EPUBCheck validation, and the integrity of the official release archive.
 
 ## v1.4.2 (2026-11-25)
 
@@ -157,7 +157,7 @@
 ### EPUB Audit & Testing
 
 - Harden `audit.py`: safely skip XML comments and processing instructions, detect duplicate XHTML element IDs, check EPUB 2 missing NCX / `spine/@toc` and EPUB 3 empty TOC, validate real image integrity (PNG/JPEG/GIF/WebP/SVG) and manifest MIME matches, enforce Apple Books 5.6M pixel limits on both covers and inline images, parse CSS comments/`@import`/inline `style`, separate normal external hyperlinks from runtime remote resources, parse multi-token `epub:type`, and separate structural integrity, EPUBCheck conformance, content fidelity, reader compatibility, and unverified checks.
-- Add real subprocess and virtual-environment integration tests (`tests/test_integration.py`) covering dual venvs sharing one base Python, broken `lxml` imports, cross-process `--python` persistence, and full `status`/`inspect`/`audit`/`apply`/`verify` workflows extracted from the official `Blackflame.zip`.
+- Add real subprocess and virtual-environment integration tests (`tests/test_integration.py`) covering dual venvs sharing one base Python, broken `lxml` imports, cross-process `--python` persistence, and full `status`/`inspect`/`audit`/`apply`/`verify` workflows extracted from the official release archive.
 
 ## v1.4.1 (2026-11-25)
 
@@ -171,7 +171,7 @@
 
 - Replace unresolvable `astral-sh/setup-uv@v9` in GitHub Actions with `astral-sh/setup-uv@v10.3.3` and `astral-sh/ruff-action@v4.1.0`, add macOS Apple Silicon (`macos-15`) and Python 3.11/3.13 test matrix, always pull latest upstream dependencies (`uv sync --upgrade`), and enforce EPUBCheck integration tests in CI.
 - Make `status` strictly read-only, prevent unnecessary Homebrew installation when local tools already satisfy requirements, require explicit `--allow-system-install` for system-level installs, and validate Python version/ABI before reusing virtual environments or host `site-packages`.
-- Restrict automatic monthly updates strictly to Blackflame-managed private environments with verify-before-switch rollback on failure or offline runs.
+- Restrict automatic monthly updates strictly to project-managed private environments with verify-before-switch rollback on failure or offline runs.
 
 ### Dependencies & Testing
 
@@ -182,7 +182,7 @@
 
 ### Features
 
-- Rename the project, skill directory, environment variables, and documentation from `EpubLib` to `Blackflame`.
+- Retire the original EpubLib name across the project, skill directory, environment variables, and documentation.
 - Detect Homebrew, Python 3.13+, `uv`, EPUBCheck, and Python libraries on first use, reusing existing local tools to avoid duplicate installation.
 - Silently install only missing runtime components (Homebrew, Python, `uv`, EPUBCheck, and missing Python packages) on first use when no local environment is present.
 

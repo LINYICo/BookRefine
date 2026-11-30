@@ -1,4 +1,4 @@
-"""Unit and regression tests for Blackflame's deterministic safety helpers (epub_safe.py)."""
+"""Unit and regression tests for BookRefine's deterministic safety helpers (epub_safe.py)."""
 
 import os
 import sys
@@ -9,7 +9,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
-SCRIPTS = Path(__file__).resolve().parents[1] / "blackflame/scripts"
+SCRIPTS = Path(__file__).resolve().parents[1] / "bookrefine/scripts"
 sys.path.insert(0, str(SCRIPTS))
 
 from epub_fixtures import make_bilingual_epub3, make_valid_png

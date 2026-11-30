@@ -1,4 +1,4 @@
-"""JSON command line for the Blackflame skill."""
+"""JSON command line for the BookRefine skill."""
 
 import argparse
 import json
