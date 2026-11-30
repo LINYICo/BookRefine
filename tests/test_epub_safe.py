@@ -1,6 +1,7 @@
 """Unit and regression tests for BookRefine's deterministic safety helpers (epub_safe.py)."""
 
 import os
+import subprocess
 import sys
 import unittest
 from collections import Counter
@@ -166,6 +167,24 @@ class EpubSafeSecurityTests(unittest.TestCase):
 
             self.assertEqual(epub_safe.sha256_file(src), original_sha)
 
+    def test_epubcheck_timeout_keeps_log_and_withholds_report(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source.epub"
+            report = root / "check.json"
+            make_bilingual_epub3(source)
+
+            def interrupt(command, *, stdout, stderr, timeout):
+                stdout.write(b"EPUBCheck started")
+                Path(command[-2]).write_text("partial report")
+                raise subprocess.TimeoutExpired(command, timeout)
+
+            with patch.object(epub_safe.subprocess, "run", side_effect=interrupt):
+                with self.assertRaisesRegex(ValueError, "EPUBCheck timed out"):
+                    epub_safe.run_epubcheck(source, report)
+            self.assertFalse(report.exists())
+            self.assertEqual(report.with_suffix(".log").read_bytes(), b"EPUBCheck started")
+
 
 class EpubSafeVerificationTests(unittest.TestCase):
     def test_image_dimensions_probe(self):
@@ -185,6 +204,20 @@ class EpubSafeVerificationTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "Unresolved spine idref"):
                 epub_safe.compare_epubs(src, bad, preserve_spine=True, preserve_text=True)
+
+    def test_duplicate_manifest_ids_fail_fidelity_check(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, candidate = root / "source.epub", root / "duplicate.epub"
+            make_bilingual_epub3(source)
+            with ZipFile(source) as archive:
+                opf = archive.read("OPS/package.opf").replace(
+                    b"</manifest>",
+                    b'<item id="ch1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest>',
+                )
+            epub_safe.replace_members(source, candidate, {"OPS/package.opf": opf})
+            with self.assertRaisesRegex(ValueError, "Duplicate OPF manifest id"):
+                epub_safe.compare_epubs(source, candidate, preserve_spine=True)
 
     def test_paragraph_boundary_and_preformatted_whitespace_changes_detected(self):
         with TemporaryDirectory() as tmp:

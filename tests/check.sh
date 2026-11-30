@@ -22,12 +22,10 @@ cmp -s tests/check.sh "$snapshot/tests/check.sh" || {
 git archive --format=zip --output="$snapshot/BookRefine.zip" "$source" LICENSE bookrefine
 cd "$snapshot"
 
-unset VIRTUAL_ENV UV_PYTHON
+unset VIRTUAL_ENV UV_PYTHON UV_PROJECT_ENVIRONMENT
 uv python install cpython --upgrade --no-bin
-UV_PYTHON=$(uv python find --no-project --managed-python cpython)
-UV_PROJECT_ENVIRONMENT="$snapshot/bookrefine/.venv"
-export UV_PYTHON UV_PROJECT_ENVIRONMENT
-ruff_target=$("$UV_PYTHON" -I - <<'PY'
+interpreter=$(uv python find --no-project --managed-python cpython)
+ruff_target=$("$interpreter" -I - <<'PY'
 import json
 import re
 import sys
@@ -55,13 +53,13 @@ if sys.version_info.releaselevel != "final" or current != latest:
 print(f"py{sys.version_info.major}{sys.version_info.minor}")
 PY
 )
-uv sync --project bookrefine --managed-python --group dev --upgrade
-ruff="$UV_PROJECT_ENVIRONMENT/bin/ruff"
+uv sync --project bookrefine --python "$interpreter" --group dev --upgrade
+ruff=bookrefine/.venv/bin/ruff
 "$ruff" check --config bookrefine/pyproject.toml --target-version "$ruff_target" .
 "$ruff" format --check --config bookrefine/pyproject.toml --target-version "$ruff_target" .
 shuck check .github/workflows tests/check.sh
 
-python="$UV_PROJECT_ENVIRONMENT/bin/python"
+python=bookrefine/.venv/bin/python
 version=$("$python" -I -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("bookrefine/pyproject.toml").read_text())["project"]["version"])')
 grep -Fxq "  version: \"$version\"" bookrefine/SKILL.md
 awk -v heading="## $version - " '
@@ -86,7 +84,7 @@ awk -v heading="## $version - " '
   uv pip freeze --python "$python"
 } > release-environment.txt
 cat release-environment.txt
-uv run --project bookrefine --no-sync python -m unittest discover -s tests -v
+"$python" -m unittest discover -s tests -v
 
 shasum -a 256 BookRefine.zip > BookRefine.zip.sha256
 cp BookRefine.zip BookRefine.zip.sha256 release-environment.txt release-notes.md "$root/"

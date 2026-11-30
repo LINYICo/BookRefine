@@ -13,7 +13,7 @@ BookRefine is a macOS Agent Skill for inspecting, editing, converting, and valid
 
 | Category | Technology | Role |
 | --- | --- | --- |
-| Runtime | CPython, uv | macOS runtime and dependency management |
+| Runtime | CPython, uv | Latest stable macOS runtime and dependency management |
 | EPUB processing | lxml, Beautiful Soup, epublib, ebook-convert | XML and XHTML editing, EPUB structure, and format conversion |
 | EPUB validation | W3C EPUB Recommendation, EPUBCheck, Java | Conformance checks |
 | WeChat Reading | HTTPS gateway, keyring | Read-only queries and macOS Keychain access |
@@ -53,7 +53,7 @@ flowchart TB
 
 ## Requirements
 
-Use macOS, the current stable [CPython](https://www.python.org/downloads/macos/) release, and [uv](https://docs.astral.sh/uv/getting-started/installation/). For EPUB conformance checks, install [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) and [Java](https://adoptium.net/) and make both commands available on `PATH`.
+BookRefine supports macOS and CPython `Latest`. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) `Latest` to manage the interpreter and dependencies. For EPUB conformance checks, install [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) and [Java](https://adoptium.net/) `Latest` and make both commands available on `PATH`.
 
 ## Installation
 
@@ -63,11 +63,13 @@ Use macOS, the current stable [CPython](https://www.python.org/downloads/macos/)
 
    ```sh
    uv python install cpython --upgrade --no-bin
-   uv sync --managed-python --python "$(uv python find --no-project --managed-python cpython)" --upgrade
+   uv sync --python "$(uv python find --no-project --managed-python cpython)" --upgrade
    epubcheck --version
    ```
 
 ## Usage
+
+Reuse the prepared `.venv` for book tasks. Use its Python and conversion executables directly. Check for upstream releases and refresh tools during setup or maintenance.
 
 - Ask `$bookrefine` to correct a title, replace a cover, or repair navigation while preserving the original EPUB.
 - Ask `$bookrefine` to convert a document to EPUB and verify the result with EPUBCheck.
@@ -79,7 +81,7 @@ Start with the [skill workflow](bookrefine/SKILL.md). Use the guides for [metada
 
 ## Development
 
-Install [Shuck](https://github.com/ewhauser/shuck/releases/latest) alongside the runtime tools. Run the same checks as CI from the repository root:
+Install [Shuck](https://github.com/ewhauser/shuck/releases/latest) `Latest` alongside the runtime tools. The check resolves compatible stable dependencies and Ruff. Run the same checks as CI from the repository root:
 
 ```sh
 sh tests/check.sh
@@ -87,7 +89,7 @@ sh tests/check.sh
 
 The script checks the current stable CPython version, runs lint and regression tests, and builds the archive from the same Git snapshot. To check staged changes, run `sh tests/check.sh "$(git write-tree)"`. Store real-book fixtures in `tests/Testfile/`.
 
-A matching `Release vX.Y.Z` commit on `main` or a version tag triggers publication after CI passes. Keep the version in `bookrefine/pyproject.toml`, `bookrefine/SKILL.md`, and the public release entry aligned.
+Push a `Release vX.Y.Z` commit to `main` to publish the tested archive. The release workflow creates the version tag for that commit after CI passes. Keep the version in `bookrefine/pyproject.toml`, `bookrefine/SKILL.md`, and the public release entry aligned.
 
 ## License
 

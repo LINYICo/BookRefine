@@ -27,6 +27,6 @@ For Apple Books delivery, read the [Apple Books Asset Guide](https://help.apple.
 - `check_zip()` checks the EPUB mimetype, paths, compression, and expanded sizes. Use `protection_entries()` to identify encryption, rights, or signatures.
 - `read_xml_member()` bounds XML reads. `parse_xml()` parses XML with external resolution disabled.
 - `replace_members()` preserves the source, rejects protected publications and existing destinations, and skips empty or byte-identical edits. It compares output members against expected digests.
-- `compare_epubs()` compares member digests and can check reading order and normalized XHTML spine text. Review skipped documents, markup, styling, and rendering separately.
+- `compare_epubs()` compares member digests and can resolve unambiguous OPF spine references, check reading order and normalized XHTML spine text. Review skipped documents, markup, styling, and rendering separately.
 - `image_dimensions()` reads PNG, JPEG, and GIF dimensions from file headers.
-- `run_epubcheck()` checks report identity, completeness, and exit status before publishing the JSON report. Use distinct report and log paths.
+- `run_epubcheck()` checks report identity, completeness, and exit status before publishing the JSON report. Use distinct report and log paths. Tool output is streamed to the log, which is kept if validation times out.

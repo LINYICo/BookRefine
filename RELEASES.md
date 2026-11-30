@@ -1,5 +1,11 @@
 # Releases
 
+## 1.6.2 - 2026-11-30
+
+- Use uv-managed CPython and reuse the prepared environment for everyday book tasks.
+- Publish only from a matching release commit on `main`. Package, test, and publish the same Git snapshot, and verify the standalone install from cached dependencies.
+- Reject duplicate OPF manifest IDs during spine verification. Stream EPUBCheck output to the log and keep incomplete reports private.
+
 ## 1.6.1 - 2026-11-30
 
 - Check uv-managed CPython against the latest stable python.org release and derive Ruff’s target from the selected interpreter.

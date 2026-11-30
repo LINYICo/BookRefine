@@ -11,7 +11,7 @@ Use `lxml` for targeted XML, OPF, and NCX edits. Use Beautiful Soup with the `lx
 
 ## Migrate EPUB 2
 
-Create a migration baseline before applying the requested edit. Use the [current EPUB Recommendation](https://www.w3.org/TR/epub/latest/) and check these areas:
+Create a migration baseline before applying the requested edit. Use the [EPUB Recommendation](https://www.w3.org/TR/epub/latest/) `Latest` and check these areas:
 
 - **Package**. Write OPF `version="3.0"` and the UTC `dcterms:modified` timestamp. Preserve edition identifiers, accessibility and fixed-layout metadata, and reading direction. Convert obsolete metadata attributes to refinements and declare the navigation and cover-image manifest properties.
 - **Navigation**. Build an XHTML navigation document that preserves the NCX hierarchy and fragment targets. Keep valid NCX when useful for compatibility. Repair broken links and conflicting `playOrder` values based on chapter semantics and keep any retained NCX in sync.

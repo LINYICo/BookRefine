@@ -542,15 +542,24 @@ class OfficialReleaseZipTests(unittest.TestCase):
             standalone_env = os.environ.copy()
             standalone_env.pop("VIRTUAL_ENV", None)
             standalone_env.pop("UV_PROJECT_ENVIRONMENT", None)
-            standalone_env["UV_PYTHON"] = sys.executable
+            standalone_env.pop("UV_PYTHON", None)
             subprocess.run(
-                ["uv", "sync", "--project", str(skill_dir), "--upgrade"],
+                [
+                    "uv",
+                    "sync",
+                    "--project",
+                    str(skill_dir),
+                    "--python",
+                    str(Path(sys.executable).resolve()),
+                    "--offline",
+                ],
                 cwd=extract_dir,
                 env=standalone_env,
                 check=True,
                 timeout=180,
             )
 
+            bin_dir = skill_dir / ".venv/bin"
             work = root / "work"
             work.mkdir()
             src = work / "book.epub"
@@ -603,7 +612,7 @@ assert not a.has_errors
 print("STANDALONE_OK")
 """
             proc = subprocess.run(
-                ["uv", "run", "--project", str(skill_dir), "--no-sync", "python", "-c", smoke_script],
+                [str(bin_dir / "python"), "-c", smoke_script],
                 cwd=extract_dir,
                 env=standalone_env,
                 check=True,
@@ -622,12 +631,7 @@ print("STANDALONE_OK")
             epub_out = work / "converted.epub"
             subprocess.run(
                 [
-                    "uv",
-                    "run",
-                    "--project",
-                    str(skill_dir),
-                    "--no-sync",
-                    "ebook-convert",
+                    str(bin_dir / "ebook-convert"),
                     str(html_in),
                     str(epub_out),
                     "--title",

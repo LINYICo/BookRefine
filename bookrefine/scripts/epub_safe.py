@@ -269,6 +269,7 @@ def _spine_and_docs(archive: ZipFile, names: set[str], *, read_text: bool) -> tu
         for item in manifest:
             member = _resolve_href(pkg, item.get("href", ""))
             if item_id := item.get("id"):
+                _require(item_id not in id_to_member, f"Duplicate OPF manifest id: {item_id!r}")
                 id_to_member[item_id] = member
             if member and item.get("media-type") == "application/xhtml+xml":
                 xhtml_docs.add(member)
@@ -496,15 +497,23 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
     report.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".bookrefine-check-", dir=report.parent) as tmp:
         fresh = Path(tmp) / "result.json"
-        proc = subprocess.run(
-            [executable, "--maxOfEachMessage", "unlimited", "--json", str(fresh), str(book_resolved)],
-            capture_output=True,
-            timeout=180,
-        )
         with log_path.open("xb") as log_handle:
-            log_handle.write(proc.stdout + proc.stderr)
+            try:
+                proc = subprocess.run(
+                    [executable, "--maxOfEachMessage", "unlimited", "--json", str(fresh), str(book_resolved)],
+                    stdout=log_handle,
+                    stderr=subprocess.STDOUT,
+                    timeout=180,
+                )
+            except subprocess.TimeoutExpired as exc:
+                raise ValueError(f"EPUBCheck timed out for {book}; see {log_path}") from exc
+            except OSError as exc:
+                raise ValueError(f"Could not start EPUBCheck for {book}") from exc
         _require(proc.returncode in {0, 1} and fresh.is_file(), f"EPUBCheck did not complete for {book}")
-        data = json.loads(fresh.read_text(encoding="utf-8"))
+        try:
+            data = json.loads(fresh.read_text(encoding="utf-8"))
+        except ValueError as exc:
+            raise ValueError(f"Invalid EPUBCheck JSON report for {book}; see {log_path}") from exc
         checker = data["checker"]
         _require(
             Path(checker["path"]).resolve() == book_resolved and bool(checker["checkerVersion"]),

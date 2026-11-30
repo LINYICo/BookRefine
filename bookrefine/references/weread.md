@@ -7,8 +7,8 @@ Use `$bookrefine` to search for books or query shelves, progress, notebooks, hig
 Ask the user to obtain an API key from the [official WeChat Reading setup page](https://weread.qq.com/r/weread-skills) and enter it in the hidden terminal prompt from the installed skill directory.
 
 ```sh
-uv run --no-sync python -m scripts.weread.cli auth set
-uv run --no-sync python -m scripts.weread.cli auth verify
+.venv/bin/python -m scripts.weread.cli auth set
+.venv/bin/python -m scripts.weread.cli auth verify
 ```
 
 The client reads `WEREAD_API_KEY` first and then checks the `api-key` entry for `BookRefine.WeRead` in macOS Keychain. A secret manager can inject the environment variable. Keep credentials out of chat, command arguments, and logs. The verification command reads one notebook summary and reports whether authentication works.
@@ -17,17 +17,17 @@ Run `auth clear` only when the user asks to remove the saved credential. It clea
 
 ## Query the gateway
 
-Run these commands from the installed skill directory. From elsewhere, add `--directory /abs/path/to/bookrefine` after `uv run`.
+Run these commands from the installed skill directory. Change to that directory first when starting from elsewhere so Python can find `scripts.weread.cli`.
 
 ```sh
-uv run --no-sync python -m scripts.weread.cli search 'The Three-Body Problem' --scope 10 --context 'Find the ebook edition'
-uv run --no-sync python -m scripts.weread.cli book BOOK_ID
-uv run --no-sync python -m scripts.weread.cli chapters BOOK_ID
-uv run --no-sync python -m scripts.weread.cli shelf
-uv run --no-sync python -m scripts.weread.cli progress BOOK_ID
-uv run --no-sync python -m scripts.weread.cli notebooks
-uv run --no-sync python -m scripts.weread.cli highlights BOOK_ID
-uv run --no-sync python -m scripts.weread.cli thoughts BOOK_ID
+.venv/bin/python -m scripts.weread.cli search 'The Three-Body Problem' --scope 10 --context 'Find the ebook edition'
+.venv/bin/python -m scripts.weread.cli book BOOK_ID
+.venv/bin/python -m scripts.weread.cli chapters BOOK_ID
+.venv/bin/python -m scripts.weread.cli shelf
+.venv/bin/python -m scripts.weread.cli progress BOOK_ID
+.venv/bin/python -m scripts.weread.cli notebooks
+.venv/bin/python -m scripts.weread.cli highlights BOOK_ID
+.venv/bin/python -m scripts.weread.cli thoughts BOOK_ID
 ```
 
 Choose the search scope explicitly: general (`0`), authors (`6`), ebooks (`10`), audiobooks (`14`), or web novels (`16`). Ebook results can appear under group `17`. Searches send `keyword` and `context` to Tencent. Send only the minimum task context and omit secrets, unrelated personal data, and conversation history.

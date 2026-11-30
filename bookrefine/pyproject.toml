@@ -1,6 +1,6 @@
 [project]
 name = "BookRefine"
-version = "1.6.1"
+version = "1.6.2"
 description = "macOS Agent Skill for EPUB inspection, editing, conversion, validation, and read-only WeChat Reading."
 requires-python = ">=3.15.2,<3.16"
 dependencies = [
@@ -17,8 +17,9 @@ dev = ["ruff"]
 [tool.uv]
 default-groups = []
 package = false
+python-preference = "only-managed"
+python-downloads = "manual"
 environments = ["sys_platform == 'darwin'"]
-
 
 [tool.ruff]
 line-length = 120
