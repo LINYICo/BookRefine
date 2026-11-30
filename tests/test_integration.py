@@ -2,7 +2,6 @@
 
 import hashlib
 import os
-import shutil
 import subprocess
 import sys
 import unittest
@@ -23,8 +22,6 @@ from epub_fixtures import DC_NS, NCX_NS, make_bilingual_epub3, make_multichapter
 
 import epub_safe
 
-REQUIRE_EPUBCHECK = os.environ.get("BOOKREFINE_REQUIRE_EPUBCHECK") == "1"
-REQUIRE_RELEASE_ZIP = os.environ.get("BOOKREFINE_REQUIRE_RELEASE_ZIP") == "1"
 MODIFIED = f".//{{{epub_safe.OPF}}}meta[@property='dcterms:modified']"
 EDITED_AT = "2026-11-25T00:00:01Z"
 
@@ -35,10 +32,6 @@ def _metadata_example():
     namespace = {"__name__": "metadata_example"}
     exec(compile(example.replace("/abs/path/to/bookrefine/scripts", str(SCRIPTS)), "metadata.md", "exec"), namespace)
     return namespace["edit_title"]
-
-
-def _epubcheck_available() -> bool:
-    return REQUIRE_EPUBCHECK or bool(shutil.which("epubcheck"))
 
 
 def _read_opf_summary(epub_path: Path) -> dict[str, str]:
@@ -128,14 +121,13 @@ class RealToolIntegrationTests(unittest.TestCase):
             self.assertEqual(lib_diff["removed"], [])
             self.assertTrue(set(lib_diff["changed"]).issubset({opf_member, epub_safe.CONTAINER}))
 
-            if _epubcheck_available():
-                before = epub_safe.run_epubcheck(src, root / "before.json")
-                after = epub_safe.run_epubcheck(out, root / "after.json")
-                after_lib = epub_safe.run_epubcheck(out_lib, root / "after-lib.json")
-                epub_safe.assert_no_new_diagnostics(before, after)
-                epub_safe.assert_no_new_diagnostics(before, after_lib)
-                self.assertFalse(after.has_errors)
-                self.assertFalse(after_lib.has_errors)
+            before = epub_safe.run_epubcheck(src, root / "before.json")
+            after = epub_safe.run_epubcheck(out, root / "after.json")
+            after_lib = epub_safe.run_epubcheck(out_lib, root / "after-lib.json")
+            epub_safe.assert_no_new_diagnostics(before, after)
+            epub_safe.assert_no_new_diagnostics(before, after_lib)
+            self.assertFalse(after.has_errors)
+            self.assertFalse(after_lib.has_errors)
 
     def test_metadata_example_rejects_duplicate_modified_and_restores_missing_entry(self):
         with TemporaryDirectory() as tmp:
@@ -230,12 +222,11 @@ class RealToolIntegrationTests(unittest.TestCase):
             diff2 = epub_safe.compare_epubs(src2, out2, expected_changed={"OEBPS/ch1.xhtml"}, preserve_spine=True)
             self.assertEqual(diff2["unchanged_entries"], 6)
 
-            if _epubcheck_available():
-                for s, o, tag in ((src3, out3, "e3"), (src2, out2, "e2")):
-                    b = epub_safe.run_epubcheck(s, root / f"{tag}-before.json")
-                    a = epub_safe.run_epubcheck(o, root / f"{tag}-after.json")
-                    epub_safe.assert_no_new_diagnostics(b, a)
-                    self.assertFalse(a.has_errors)
+            for s, o, tag in ((src3, out3, "e3"), (src2, out2, "e2")):
+                b = epub_safe.run_epubcheck(s, root / f"{tag}-before.json")
+                a = epub_safe.run_epubcheck(o, root / f"{tag}-after.json")
+                epub_safe.assert_no_new_diagnostics(b, a)
+                self.assertFalse(a.has_errors)
 
     def test_epub2_to_epub_latest_three_stage_migration_and_metadata_edit(self):
         """Migrate a multi-chapter EPUB 2 by dynamically parsing its NCX and XHTML chapters."""
@@ -424,18 +415,17 @@ class RealToolIntegrationTests(unittest.TestCase):
                 self.assertEqual((final_modified[0].text or "").strip(), "2026-11-25T00:00:01Z")
             self.assertEqual(epub_safe.sha256_file(src2), src_sha)
 
-            if _epubcheck_available():
-                ec_src = epub_safe.run_epubcheck(src2, root / "mig-src.json")
-                ec_mig = epub_safe.run_epubcheck(migrated, root / "mig-base.json")
-                ec_fin = epub_safe.run_epubcheck(final_out, root / "mig-final.json")
-                epub_safe.assert_no_new_diagnostics(ec_src, ec_mig)
-                epub_safe.assert_no_new_diagnostics(ec_mig, ec_fin)
-                self.assertFalse(ec_src.has_errors)
-                self.assertFalse(ec_mig.has_errors)
-                self.assertFalse(ec_fin.has_errors)
+            ec_src = epub_safe.run_epubcheck(src2, root / "mig-src.json")
+            ec_mig = epub_safe.run_epubcheck(migrated, root / "mig-base.json")
+            ec_fin = epub_safe.run_epubcheck(final_out, root / "mig-final.json")
+            epub_safe.assert_no_new_diagnostics(ec_src, ec_mig)
+            epub_safe.assert_no_new_diagnostics(ec_mig, ec_fin)
+            self.assertFalse(ec_src.has_errors)
+            self.assertFalse(ec_mig.has_errors)
+            self.assertFalse(ec_fin.has_errors)
 
     def test_format_conversion_with_ebook_convert_retains_chapters_images_and_text(self):
-        converter = shutil.which("ebook-convert") or str(Path(sys.executable).with_name("ebook-convert"))
+        converter = str(Path(sys.executable).with_name("ebook-convert"))
         self.assertTrue(Path(converter).is_file(), f"ebook-convert CLI not found at {converter}")
 
         with TemporaryDirectory() as tmp:
@@ -508,18 +498,14 @@ class RealToolIntegrationTests(unittest.TestCase):
             self.assertIn("第一段中文正文", txt_content)
             self.assertIn("English paragraph two", txt_content)
 
-            if _epubcheck_available():
-                diag = epub_safe.run_epubcheck(out_epub, root / "converted-check.json")
-                self.assertFalse(diag.has_errors)
+            diag = epub_safe.run_epubcheck(out_epub, root / "converted-check.json")
+            self.assertFalse(diag.has_errors)
 
 
 class OfficialReleaseZipTests(unittest.TestCase):
     def test_official_release_zip_installs_and_runs_independently_with_uv(self):
         official_zip = REPO_ROOT / "BookRefine.zip"
-        if not official_zip.is_file():
-            if REQUIRE_RELEASE_ZIP:
-                self.fail(f"Required official release artifact missing: {official_zip}")
-            self.skipTest("BookRefine.zip not built locally; build it before release verification")
+        self.assertTrue(official_zip.is_file(), "Build BookRefine.zip with tests/check.sh before running tests.")
 
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -553,31 +539,22 @@ class OfficialReleaseZipTests(unittest.TestCase):
                 zf.extractall(extract_dir)
 
             skill_dir = extract_dir / "bookrefine"
-            uv_exe = shutil.which("uv")
-            self.assertIsNotNone(uv_exe, "uv must be available to verify standalone skill dependency setup")
-
-            sync_offline = subprocess.run(
-                [uv_exe, "sync", "--project", str(skill_dir), "--offline"],
+            standalone_env = os.environ.copy()
+            standalone_env.pop("VIRTUAL_ENV", None)
+            standalone_env.pop("UV_PROJECT_ENVIRONMENT", None)
+            standalone_env["UV_PYTHON"] = sys.executable
+            subprocess.run(
+                ["uv", "sync", "--project", str(skill_dir), "--upgrade"],
                 cwd=extract_dir,
-                capture_output=True,
-                text=True,
+                env=standalone_env,
+                check=True,
                 timeout=180,
             )
-            if sync_offline.returncode != 0:
-                subprocess.run(
-                    [uv_exe, "sync", "--project", str(skill_dir)],
-                    cwd=extract_dir,
-                    check=True,
-                    capture_output=True,
-                    text=True,
-                    timeout=180,
-                )
 
             work = root / "work"
             work.mkdir()
             src = work / "book.epub"
             make_bilingual_epub3(src, body_zh="独立包测试错别字。")
-            run_ec = _epubcheck_available()
             smoke_script = f"""
 from pathlib import Path
 from zipfile import ZipFile
@@ -619,16 +596,16 @@ with ZipFile(body_out) as zf:
     delivered_opf = epub_safe.parse_xml(epub_safe.read_xml_member(zf, opf_member))
 assert delivered_opf.findtext({MODIFIED!r}) == "2026-11-25T00:00:02Z"
 
-if {run_ec!r}:
-    b = epub_safe.run_epubcheck(src, work / "ec-src.json")
-    a = epub_safe.run_epubcheck(body_out, work / "ec-body.json")
-    epub_safe.assert_no_new_diagnostics(b, a)
-    assert not a.has_errors
+b = epub_safe.run_epubcheck(src, work / "ec-src.json")
+a = epub_safe.run_epubcheck(body_out, work / "ec-body.json")
+epub_safe.assert_no_new_diagnostics(b, a)
+assert not a.has_errors
 print("STANDALONE_OK")
 """
             proc = subprocess.run(
-                [uv_exe, "run", "--project", str(skill_dir), "--no-sync", "python", "-c", smoke_script],
+                ["uv", "run", "--project", str(skill_dir), "--no-sync", "python", "-c", smoke_script],
                 cwd=extract_dir,
+                env=standalone_env,
                 check=True,
                 capture_output=True,
                 text=True,
@@ -645,7 +622,7 @@ print("STANDALONE_OK")
             epub_out = work / "converted.epub"
             subprocess.run(
                 [
-                    uv_exe,
+                    "uv",
                     "run",
                     "--project",
                     str(skill_dir),
@@ -663,6 +640,7 @@ print("STANDALONE_OK")
                     "3",
                 ],
                 cwd=extract_dir,
+                env=standalone_env,
                 check=True,
                 capture_output=True,
                 text=True,
@@ -674,6 +652,5 @@ print("STANDALONE_OK")
             self.assertEqual(conv_summary["title"], "Standalone")
             self.assertEqual(conv_summary["creator"], "Standalone Author")
             self.assertTrue(conv_summary["language"].startswith("en"))
-            if run_ec:
-                diag = epub_safe.run_epubcheck(epub_out, work / "ec-conv.json")
-                self.assertFalse(diag.has_errors)
+            diag = epub_safe.run_epubcheck(epub_out, work / "ec-conv.json")
+            self.assertFalse(diag.has_errors)

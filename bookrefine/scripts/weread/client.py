@@ -10,6 +10,7 @@ HOST = "i.weread.qq.com"
 PATH = "/api/agent/gateway"
 SKILL_VERSION = "1.0.6"
 SEARCH_SCOPES = (0, 6, 10, 14, 16)
+MAX_RESPONSE_BYTES = 8 * 1024**2
 
 
 class WeReadClient:
@@ -24,7 +25,7 @@ class WeReadClient:
         payload.update(api_name=api_name, skill_version=SKILL_VERSION)
         try:
             body = json.dumps(payload)
-        except ValueError:
+        except TypeError, ValueError, RecursionError:
             raise WeReadError("Invalid gateway parameters.") from None
         escaped_key = json.dumps(self._key)[1:-1]
         if escaped_key in body:
@@ -36,15 +37,22 @@ class WeReadClient:
                 connection.request(
                     "POST", PATH, body, {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"}
                 )
-                response = connection.getresponse()
-                if response.status in (401, 403):
-                    raise WeReadError("Authentication or access denied.")
-                if response.status == 429:
-                    raise WeReadError("Rate limited. Try again later.")
-                if 300 <= response.status < 400:
-                    raise WeReadError(f"Gateway HTTP error {response.status}.")
-                status = response.status
-                raw = response.read()
+                with closing(connection.getresponse()) as response:
+                    status = response.status
+                    if status in (401, 403):
+                        raise WeReadError("Authentication or access denied.")
+                    if status == 429:
+                        raise WeReadError("Rate limited. Try again later.")
+                    if 300 <= status < 400:
+                        raise WeReadError(f"Gateway HTTP error {status}.")
+                    length = response.length
+                    if length is not None and length > MAX_RESPONSE_BYTES:
+                        raise WeReadError("Gateway response exceeds the 8 MiB limit.")
+                    raw = response.read(MAX_RESPONSE_BYTES + 1)
+                    if len(raw) > MAX_RESPONSE_BYTES:
+                        raise WeReadError("Gateway response exceeds the 8 MiB limit.")
+                    if length is not None and len(raw) != length:
+                        raise WeReadError("Incomplete gateway response.")
             data = json.loads(raw)
             if not isinstance(data, dict):
                 raise WeReadError("Invalid gateway response.")
@@ -60,9 +68,9 @@ class WeReadClient:
             return data
         except TimeoutError:
             error = "Gateway request timed out."
-        except (OSError, http.client.HTTPException):
+        except OSError, http.client.HTTPException:
             error = "Gateway connection failed."
-        except (ValueError, RecursionError):
+        except ValueError, RecursionError:
             if status is None:
                 error = "Invalid gateway request or response."
             else:
@@ -123,7 +131,7 @@ class WeReadClient:
                     next_cursor = data["books"][-1]["sort"]
                 else:
                     next_cursor = data["synckey"]
-            except (KeyError, TypeError, IndexError, AttributeError, StopIteration):
+            except KeyError, TypeError, IndexError, AttributeError, StopIteration:
                 pass
             if type(next_cursor) is not int or next_cursor <= 0 or next_cursor == cursor:
                 raise WeReadError("Missing or repeated gateway pagination cursor.")

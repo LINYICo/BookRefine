@@ -7,6 +7,7 @@ from collections import Counter
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "bookrefine/scripts"
@@ -90,6 +91,28 @@ class EpubSafeSecurityTests(unittest.TestCase):
                     self.assertFalse(out.exists())
 
             self.assertEqual(epub_safe.sha256_file(src), original_sha)
+
+    def test_identical_replacements_do_not_stage_or_publish(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, output = root / "source.epub", root / "output.epub"
+            make_bilingual_epub3(source)
+            with ZipFile(source) as archive:
+                chapter = archive.read("OPS/ch1.xhtml")
+                opf = archive.read("OPS/package.opf")
+            original_digest = epub_safe.sha256_file(source)
+
+            with patch.object(epub_safe, "TemporaryDirectory") as staging:
+                with self.assertRaisesRegex(ValueError, "Replacement bytes match"):
+                    epub_safe.replace_members(source, output, {"OPS/package.opf": opf, "OPS/ch1.xhtml": chapter})
+                staging.assert_not_called()
+            self.assertFalse(output.exists())
+            self.assertEqual(epub_safe.sha256_file(source), original_digest)
+
+            updated = chapter.replace(b"Chapter", b"Section")
+            report = epub_safe.replace_members(source, output, {"OPS/package.opf": opf, "OPS/ch1.xhtml": updated})
+            self.assertEqual(set(report["changed"]), {"OPS/ch1.xhtml"})
+            epub_safe.compare_epubs(source, output, expected_changed={"OPS/ch1.xhtml"})
 
     def test_run_epubcheck_protects_source_unrelated_files_and_collisions(self):
         with TemporaryDirectory() as tmp:

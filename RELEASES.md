@@ -1,3 +1,10 @@
+## v1.6.0 (2026-11-30)
+
+- Support macOS and the latest stable Python series. Run the same lint, packaging, and integration checks locally and in CI.
+- Reject protected EPUBs during surgical edits and skip archive creation when every replacement is byte-identical.
+- Limit WeChat Reading responses to 8 MiB and reject truncated replies. Add regression coverage for oversized replies and unchanged EPUB edits.
+- Consolidate installation, editing, conversion, and validation guidance.
+
 ## v1.5.9 (2026-11-27)
 
 ### WeChat Reading Gateway

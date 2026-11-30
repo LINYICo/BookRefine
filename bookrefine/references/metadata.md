@@ -1,7 +1,5 @@
 # Metadata Management
 
-Use this guide for inspecting, verifying, or editing bibliographic metadata and cover artwork. See [SKILL.md](../SKILL.md) for EPUB Latest policy and [validation.md](validation.md) for three-stage verification.
-
 ## Verification Rules
 
 - **Verify before writing.** Cross-check title, subtitle, author, translator/editor, publisher, publication date, language, series, and ISBN against the title/copyright page or verified catalog records. Never fabricate unverified fields.
@@ -22,7 +20,7 @@ For structural EPUB 3 work (covers, manifest, navigation), `epublib` can write a
 ## Minimal Metadata-Only Edit (`lxml` + `epub_safe.replace_members`)
 
 - Inspect the intended field first. If its verified value is already present, stop without creating an output or migrating the source.
-- For an actual EPUB 2 edit, migrate to EPUB Latest per [editing.md](editing.md) and verify the migrated baseline before editing the OPF. The example below starts from an EPUB 3 package with a single title. When a package has several titles, identify the intended one using its refinements before editing.
+- For EPUB 2, [migrate and verify the baseline](editing.md#migrate-epub-2) before applying the edit. This example handles an EPUB 3 package with up to one title. Use refinements to disambiguate multiple titles.
 - Pass a staged path as `out`. Before delivering that file, complete the EPUBCheck and publication steps in [validation.md](validation.md).
 
 ```python
@@ -40,7 +38,7 @@ def edit_title(src: Path, out: Path, verified_title: str) -> bool:
     with src.open("rb") as stream, ZipFile(stream) as zf:
         names = epub_safe.check_zip(zf, stream)
         if protected := epub_safe.protection_entries(names):
-            raise ValueError(f"Inspect protection before editing: {protected}")
+            raise ValueError(f"Protected publication: {protected}")
         container = epub_safe.parse_xml(epub_safe.read_xml_member(zf, epub_safe.CONTAINER))
         rootfiles = container.xpath(
             "/c:container/c:rootfiles/c:rootfile[@media-type='application/oebps-package+xml']/@full-path",
@@ -79,17 +77,8 @@ def edit_title(src: Path, out: Path, verified_title: str) -> bool:
     epub_safe.replace_members(src, out, {opf_member: etree.tostring(opf_tree, xml_declaration=True, encoding="utf-8")})
     epub_safe.compare_epubs(src, out, expected_changed={opf_member}, preserve_spine=True)
     return True
-
-
-if __name__ == "__main__":
-    changed = edit_title(Path("source.epub"), Path("edited-metadata.epub"), "Verified Title")
-    print("Metadata updated" if changed else "The verified title is already present")
 ```
 
 ## Cover Replacement
 
-Cover replacement legitimately updates multiple files (image asset, OPF `properties="cover-image"` in EPUB 3 or `<meta name="cover" content="..."/>` in EPUB 2, and any cover XHTML). Match the cover to the exact edition/ISBN, prefer genuine high-resolution RGB JPEG/PNG, and check `epub_safe.image_dimensions()` against Apple Books' 5.6M pixel limit:
-
-- **Prefer `lxml` + `epub_safe.replace_members()`** when replacing an existing cover asset so untouched chapters and resources remain byte-identical.
-- **Guard against duplicate `cover-image` declarations.** When adding a new cover with `epublib` (`book.resources.add(img, is_cover=True)`), `epublib` may leave the `cover-image` property on the previous cover item—inspect the OPF manifest, clear any stale `cover-image` property so each OPF package has **at most one** valid `cover-image` declaration, and keep the old image file if chapters or other resources still reference it.
-- Verify cover XHTML references, manifest `media-type`, updated UTC `dcterms:modified`, spine/text fidelity via `compare_epubs()`, and final conformance via EPUBCheck.
+Match the exact edition and check the dimensions against the target reader’s requirements. Use `replace_members()` when replacing an existing cover asset. For a new asset, update its manifest entry and cover XHTML references. Check for duplicate `cover-image` properties after using `epublib` and keep prior assets that retained content references. Verify media type, reading order, and conformance before delivery.

@@ -2,7 +2,6 @@
 
 import getpass
 import os
-import sys
 import warnings
 
 SERVICE = "BookRefine.WeRead"
@@ -28,8 +27,6 @@ def _keychain():
 
 
 def _credential(action, *args):
-    if sys.platform != "darwin":
-        raise WeReadError("Keychain requires macOS. Supply WEREAD_API_KEY through the environment.")
     try:
         backend = _keychain()
         if action == "delete_password" and backend.get_password(SERVICE, ACCOUNT) is None:
@@ -60,7 +57,7 @@ def configure_key():
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 value = getpass.getpass("WeRead API key: ")
-        except (getpass.GetPassWarning, EOFError, KeyboardInterrupt):
+        except getpass.GetPassWarning, EOFError, KeyboardInterrupt:
             raise WeReadError("Secure input unavailable or interrupted.") from None
     save_key(value)
 

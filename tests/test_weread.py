@@ -14,7 +14,6 @@ class CredentialTests(unittest.TestCase):
     def test_keychain_lifecycle_and_environment_precedence(self):
         with (
             patch.dict(os.environ, {}, clear=True),
-            patch.object(auth.sys, "platform", "darwin"),
             patch.object(auth, "_keychain") as factory,
         ):
             store = factory.return_value
@@ -30,10 +29,7 @@ class CredentialTests(unittest.TestCase):
             factory.assert_not_called()
 
     def test_invalid_key_and_keychain_failure_are_safe(self):
-        with (
-            patch.object(auth.sys, "platform", "darwin"),
-            patch.object(auth, "_keychain", side_effect=RuntimeError(KEY)),
-        ):
+        with patch.object(auth, "_keychain", side_effect=RuntimeError(KEY)):
             for value in (KEY + "\n", KEY):
                 with self.assertRaises(auth.WeReadError) as caught:
                     auth.save_key(value)
@@ -47,6 +43,7 @@ class GatewayTests(unittest.TestCase):
         self.connection = factory.return_value
         self.response = self.connection.getresponse.return_value
         self.response.status = 200
+        self.response.length = None
         self.api = client.WeReadClient(KEY)
         self.factory = factory
 
@@ -60,6 +57,7 @@ class GatewayTests(unittest.TestCase):
         self.assertEqual(json.loads(body), {"api_name": name, "skill_version": "1.0.6", **params})
         self.assertEqual(headers, {"Authorization": f"Bearer {KEY}", "Content-Type": "application/json"})
         self.connection.set_debuglevel.assert_called_with(0)
+        self.response.close.assert_called()
         self.connection.close.assert_called()
 
     def test_book_and_shelf_calls_preserve_fields(self):
@@ -126,6 +124,30 @@ class GatewayTests(unittest.TestCase):
         with self.assertRaisesRegex(auth.WeReadError, "connection failed"):
             self.api.shelf()
         self.assertEqual(self.connection.request.call_count, 8)
+
+    def test_response_size_limit_and_truncation(self):
+        with patch.object(client, "MAX_RESPONSE_BYTES", 12):
+            self.response.length = 13
+            with self.assertRaisesRegex(auth.WeReadError, "response exceeds"):
+                self.api.shelf()
+            self.response.read.assert_not_called()
+            self.response.close.assert_called_once()
+
+            self.response.length = None
+            self.response.read.side_effect = io.BytesIO(b" " * 20).read
+            with self.assertRaisesRegex(auth.WeReadError, "response exceeds"):
+                self.api.shelf()
+            self.response.read.assert_called_once_with(13)
+
+            self.response.read.side_effect = None
+            self.response.length = 3
+            self.response.read.return_value = b"{}"
+            with self.assertRaisesRegex(auth.WeReadError, "Incomplete gateway response"):
+                self.api.shelf()
+
+            self.response.length = 12
+            self.response.read.return_value = b'{"books":[]}'
+            self.assertEqual(self.api.shelf(), {"books": []})
 
     def test_malformed_business_and_credential_echo_responses(self):
         for raw in [

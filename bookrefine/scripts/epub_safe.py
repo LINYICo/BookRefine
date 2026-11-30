@@ -118,7 +118,7 @@ def read_xml_member(archive: ZipFile, name: str) -> bytes:
 
 
 def safe_member(name: str) -> bool:
-    """Reject empty, traversal (..), Windows separator, NUL, or drive-letter ZIP paths."""
+    """Reject empty, traversal (..), backslash, NUL, or drive-letter ZIP paths."""
     parts = name.removesuffix("/").split("/")
     return all(part and part not in {".", ".."} for part in parts) and not any(ch in name for ch in ("\\", "\0", ":"))
 
@@ -303,71 +303,70 @@ def _spine_and_docs(archive: ZipFile, names: set[str], *, read_text: bool) -> tu
     return spines, text_hashes, sorted(skipped)
 
 
-def replace_members(
-    source: Path,
-    output: Path,
-    replacements: dict[str, bytes],
-    *,
-    allow_protected: bool = False,
-) -> dict:
-    """Surgically replace named ZIP members into a new EPUB while verifying all member SHA-256 digests."""
+def replace_members(source: Path, output: Path, replacements: dict[str, bytes]) -> dict:
+    """Write a new EPUB only when a requested member changes, and verify all member digests."""
     _require(source.is_file(), "Source EPUB must be a regular file")
     _require(output.suffix.lower() == ".epub", "Output must have an .epub extension")
     _ensure_distinct_destination(source, output, "Output")
     _require(not os.path.lexists(output), "Output file already exists; never overwrite an existing file")
     _require(bool(replacements), "Replacements mapping must not be empty")
-    source_digest = sha256_file(source)
 
-    with TemporaryDirectory(prefix=".bookrefine-", dir=output.parent) as tmp:
-        staged = Path(tmp) / "candidate.epub"
-        with source.open("rb") as stream, ZipFile(stream) as archive:
-            names = check_zip(archive, stream)
-            protected = protection_entries(names)
-            _require(allow_protected or not protected, f"Protected publication: {', '.join(protected)}")
-            unknown = sorted(set(replacements) - names)
-            _require(not unknown, f"Replacement target not in archive: {', '.join(unknown)}")
-            dir_targets = sorted(name for name in replacements if archive.getinfo(name).is_dir())
-            _require(not dir_targets, f"Cannot replace directory entries: {', '.join(dir_targets)}")
-            _require("mimetype" not in replacements, "Replacing mimetype is not permitted")
+    with source.open("rb") as stream, ZipFile(stream) as archive:
+        stream.seek(0)
+        source_digest = file_digest(stream, "sha256").hexdigest()
+        names = check_zip(archive, stream)
+        protected = protection_entries(names)
+        _require(not protected, f"Protected publication: {', '.join(protected)}")
+        unknown = sorted(set(replacements) - names)
+        _require(not unknown, f"Replacement target not in archive: {', '.join(unknown)}")
+        dir_targets = sorted(name for name in replacements if archive.getinfo(name).is_dir())
+        _require(not dir_targets, f"Cannot replace directory entries: {', '.join(dir_targets)}")
+        _require("mimetype" not in replacements, "Replacing mimetype is not permitted")
 
-            before: dict[str, str] = {}
+        before: dict[str, str] = {}
+        changed: dict[str, str] = {}
+        for name, data in replacements.items():
+            _require(len(data) <= LIMIT_MEMBER, f"Replacement exceeds size limit: {name}")
+            with archive.open(name) as member:
+                before[name] = file_digest(member, "sha256").hexdigest()
+            digest = sha256(data).hexdigest()
+            if before[name] != digest:
+                changed[name] = digest
+        _require(bool(changed), "Replacement bytes match the source EPUB")
+
+        with TemporaryDirectory(prefix=".bookrefine-", dir=output.parent) as tmp:
+            staged = Path(tmp) / "candidate.epub"
             with ZipFile(staged, "x") as out_zip:
                 out_zip.comment = archive.comment
                 for info in archive.infolist():
                     name = info.filename
                     if info.is_dir():
                         out_zip.writestr(copy(info), b"")
-                        continue
-                    with archive.open(info) as src_member, out_zip.open(copy(info), "w") as dst_member:
-                        if name in replacements:
-                            before[name] = file_digest(src_member, "sha256").hexdigest()
-                            dst_member.write(replacements[name])
-                        else:
-                            h = sha256()
+                    elif name in changed:
+                        out_zip.writestr(copy(info), replacements[name])
+                    else:
+                        with archive.open(info) as src_member, out_zip.open(copy(info), "w") as dst_member:
+                            digest = sha256()
                             while chunk := src_member.read(CHUNK_SIZE):
-                                h.update(chunk)
+                                digest.update(chunk)
                                 dst_member.write(chunk)
-                            before[name] = h.hexdigest()
+                            before[name] = digest.hexdigest()
 
-        with staged.open("rb") as stream, ZipFile(stream) as out_zip:
-            check_zip(out_zip, stream)
-            after = archive_hashes(out_zip)
+            with staged.open("rb") as candidate, ZipFile(candidate) as out_zip:
+                check_zip(out_zip, candidate)
+                after = archive_hashes(out_zip)
+            _require(after == before | changed, "Written archive members differ from requested replacements")
 
-        expected = before.copy()
-        expected.update((name, sha256(data).hexdigest()) for name, data in replacements.items())
-        _require(after == expected, "Written archive members differ from requested replacements")
-        actual_changed = {name for name in replacements if before[name] != after[name]}
-
-        staged.chmod(0o600)
-        output_digest = sha256_file(staged)
-        _require(sha256_file(source) == source_digest, "Source EPUB changed during editing")
-        os.link(staged, output)
+            staged.chmod(0o600)
+            output_digest = sha256_file(staged)
+            _require(sha256_file(source) == source_digest, "Source EPUB changed during editing")
+            os.link(staged, output)
 
     return {
         "source_sha256": source_digest,
         "output_sha256": output_digest,
-        "changed": {name: {"before": before[name], "after": after[name]} for name in sorted(actual_changed)},
-        "unchanged_entries": len(before) - len(actual_changed),
+        "changed": {name: {"before": before[name], "after": changed[name]} for name in sorted(changed)},
+        "unchanged_entries": len(before) - len(changed),
     }
 
 

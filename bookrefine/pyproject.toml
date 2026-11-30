@@ -1,15 +1,16 @@
 [project]
 name = "BookRefine"
-version = "1.5.9"
-description = "Agent-first skill for EPUB metadata, editing, format conversion, deterministic validation, and read-only WeChat Reading queries."
-requires-python = ">=3.13"
+version = "1.6.0"
+description = "macOS Agent Skill for EPUB inspection, editing, conversion, validation, and read-only WeChat Reading."
+requires-python = ">=3.15.2,<3.16"
 dependencies = [
     "epublib",
     "beautifulsoup4",
     "lxml",
     "ebook-convert",
-    "keyring; sys_platform == 'darwin'",
+    "keyring",
 ]
 
 [tool.uv]
 package = false
+environments = ["sys_platform == 'darwin'"]
