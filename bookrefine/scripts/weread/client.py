@@ -33,7 +33,7 @@ class WeReadClient:
         status = None
         try:
             with closing(http.client.HTTPSConnection(HOST, timeout=15)) as connection:
-                connection.set_debuglevel(0)  # Never trace authorization headers.
+                connection.set_debuglevel(0)
                 connection.request(
                     "POST", PATH, body, {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"}
                 )
@@ -60,7 +60,7 @@ class WeReadClient:
             if type(code) is not int:
                 raise WeReadError("Invalid gateway error code.")
             if code:
-                raise WeReadError(f"微信读书业务错误 {code}（HTTP {status}）。")
+                raise WeReadError(f"WeRead gateway error {code} (HTTP {status}).")
             if status != 200:
                 raise WeReadError(f"Gateway HTTP error {status}.")
             if escaped_key in json.dumps(data, allow_nan=False):

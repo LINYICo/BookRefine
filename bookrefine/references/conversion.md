@@ -1,6 +1,6 @@
 # Format conversion
 
-Run `ebook-convert` from the skill environment in a [private staging directory](validation.md#candidate-files-and-delivery). Inspect format-specific options before converting. Prevent embedded script execution and external resource loading. Restrict network and file access when converting untrusted files and stop if the client cannot provide isolation.
+Run `ebook-convert` from the skill environment in a [private staging directory](validation.md#candidate-files-and-delivery). Check input type, size, encoding, and local references. Inspect format-specific options before converting. Prevent embedded script execution and external resource loading. Restrict network and file access for untrusted files and stop if the client cannot provide isolation.
 
 ```sh
 /abs/path/to/bookrefine/.venv/bin/ebook-convert input.ext output.ext -h

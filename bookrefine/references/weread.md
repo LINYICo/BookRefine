@@ -30,7 +30,7 @@ Run these commands from the installed skill directory. Change to that directory 
 .venv/bin/python -m scripts.weread.cli thoughts BOOK_ID
 ```
 
-Choose the search scope explicitly: general (`0`), authors (`6`), ebooks (`10`), audiobooks (`14`), or web novels (`16`). Ebook results can appear under group `17`. Tencent receives `keyword` and `context`. Send only the minimum task context. Keep credentials, unrelated personal data, system prompts, conversation history, and tool logs out of both fields. Keep personal responses out of shared files and outputs unless the user requests disclosure.
+The CLI defaults to ebooks (`10`) and sends that scope to the gateway. Agents should pass `--scope` explicitly based on the request. Use general (`0`), authors (`6`), ebooks (`10`), audiobooks (`14`), or web novels (`16`). Ebook results can appear under group `17`. Tencent receives `keyword` and `context`. Send only the minimum task context. Keep credentials, unrelated personal data, system prompts, conversation history, and tool logs out of both fields. Keep personal responses out of shared files and outputs unless the user requests disclosure.
 
 ## Read results
 

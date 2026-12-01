@@ -252,12 +252,17 @@ def _hash_reading_text(body: etree._Element) -> str:
     return sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
 
-def _spine_and_docs(archive: ZipFile, names: set[str], *, read_text: bool) -> tuple[list, dict[str, str], list[str]]:
+def package_paths(archive: ZipFile) -> list[str]:
+    """Return the OPF paths declared in container.xml in rendition order."""
     container = parse_xml(read_xml_member(archive, CONTAINER))
-    rootfiles = container.xpath(
+    return container.xpath(
         "/c:container/c:rootfiles/c:rootfile[@media-type='application/oebps-package+xml']/@full-path",
         namespaces={"c": "urn:oasis:names:tc:opendocument:xmlns:container"},
     )
+
+
+def _spine_and_docs(archive: ZipFile, names: set[str], *, read_text: bool) -> tuple[list, dict[str, str], list[str]]:
+    rootfiles = package_paths(archive)
     _require(bool(rootfiles), "No OPF package listed in container.xml")
     spines: list = []
     text_hashes: dict[str, str] = {}
@@ -350,11 +355,13 @@ def replace_members(source: Path, output: Path, replacements: dict[str, bytes]) 
                         out_zip.writestr(copy(info), replacements[name])
                     else:
                         with archive.open(info) as src_member, out_zip.open(copy(info), "w") as dst_member:
-                            digest = sha256()
+                            digest = None if name in before else sha256()
                             while chunk := src_member.read(CHUNK_SIZE):
-                                digest.update(chunk)
+                                if digest is not None:
+                                    digest.update(chunk)
                                 dst_member.write(chunk)
-                            before[name] = digest.hexdigest()
+                            if digest is not None:
+                                before[name] = digest.hexdigest()
 
             with staged.open("rb") as candidate, ZipFile(candidate) as out_zip:
                 check_zip(out_zip, candidate)
@@ -528,14 +535,14 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
                 except subprocess.TimeoutExpired:
                     status = None
                 finally:
-                    capped = (
-                        proc.returncode == -signal.SIGXFSZ
-                        or os.fstat(log_handle.fileno()).st_size >= LIMIT_CHECK_OUTPUT
-                        or (fresh.is_file() and fresh.stat().st_size >= LIMIT_CHECK_OUTPUT)
-                    )
-                    if capped or proc.returncode not in {0, 1} or not fresh.is_file():
-                        with suppress(ProcessLookupError):
-                            os.killpg(proc.pid, signal.SIGKILL)
+                    with suppress(ProcessLookupError):
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    proc.wait()
+            capped = (
+                status == -signal.SIGXFSZ
+                or os.fstat(log_handle.fileno()).st_size >= LIMIT_CHECK_OUTPUT
+                or (fresh.is_file() and fresh.stat().st_size >= LIMIT_CHECK_OUTPUT)
+            )
         exceeded = f"EPUBCheck log or JSON report reached the file size limit for {book}"
         _require(not capped, exceeded)
         _require(status is not None, f"EPUBCheck timed out for {book}; see {log_path}")

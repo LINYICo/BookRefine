@@ -115,7 +115,7 @@ class GatewayTests(unittest.TestCase):
                 self.api.shelf()
         self.response.status = 499
         self.reply({"errcode": -2003, "errlog": KEY})
-        with self.assertRaisesRegex(auth.WeReadError, "-2003（HTTP 499）"):
+        with self.assertRaisesRegex(auth.WeReadError, r"WeRead gateway error -2003 \(HTTP 499\)\."):
             self.api.book("missing")
         self.connection.getresponse.side_effect = TimeoutError(KEY)
         with self.assertRaisesRegex(auth.WeReadError, "timed out"):
@@ -176,7 +176,13 @@ class GatewayTests(unittest.TestCase):
                 0,
             ),
             (["book", "123"], {"title": "三体"}, {"title": "三体"}, 0),
-            (["book", "123"], {"errcode": -1, "errmsg": KEY}, {"error": "微信读书业务错误 -1（HTTP 200）。"}, 1),
+            (["book", "123"], {"errcode": -1, "errmsg": KEY}, {"error": "WeRead gateway error -1 (HTTP 200)."}, 1),
+            (
+                ["search", "三体", "--context", "找电子书"],
+                {"hasMore": 0, "results": []},
+                {"data": {"hasMore": 0, "results": []}, "next_cursor": None},
+                0,
+            ),
         ]:
             self.reply(response)
             with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
@@ -184,6 +190,8 @@ class GatewayTests(unittest.TestCase):
             self.assertEqual(json.loads((err if status else out).getvalue()), expected)
             if args[0] == "auth":
                 self.check_request("/user/notebooks", count=1)
+            elif args[0] == "search":
+                self.check_request("/store/search", keyword="三体", context="找电子书", scope=10)
         with redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit) as caught:
             cli.main(["auth", "set", KEY])
         self.assertEqual(caught.exception.code, 2)

@@ -41,11 +41,7 @@ def edit_title(src: Path, out: Path, verified_title: str) -> bool:
         names = epub_safe.check_zip(zf, stream)
         if protected := epub_safe.protection_entries(names):
             raise ValueError(f"Protected publication: {protected}")
-        container = epub_safe.parse_xml(epub_safe.read_xml_member(zf, epub_safe.CONTAINER))
-        rootfiles = container.xpath(
-            "/c:container/c:rootfiles/c:rootfile[@media-type='application/oebps-package+xml']/@full-path",
-            namespaces={"c": "urn:oasis:names:tc:opendocument:xmlns:container"},
-        )
+        rootfiles = epub_safe.package_paths(zf)
         if len(rootfiles) != 1:
             raise ValueError(f"Expected one OPF package; verify the intended package: {rootfiles}")
         opf_member = rootfiles[0]

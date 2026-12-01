@@ -1,8 +1,20 @@
 # Releases
 
+## 1.6.6 - 2026-12-01
+
+### Fixes
+
+- Reap the EPUBCheck process group after every run, including normal exit and interruption, so Java subprocesses cannot linger.
+- Report WeRead gateway errors in English and use the same default ebook scope in the client and CLI.
+
+### Improvements
+
+- Reuse verified ZIP member digests during EPUB edits and share OPF path lookup across editing and verification.
+- Require conversion to a new EPUB to pass EPUBCheck with zero fatal errors, errors, and warnings.
+
 ## 1.6.5 - 2026-12-01
 
-### Fixs
+### Fixes
 
 - Stop unchanged edits before migration, validation, or repackaging.
 - Terminate the EPUBCheck process group on timeout or output overflow so Java children cannot continue running.
@@ -13,7 +25,7 @@
 
 ## 1.6.4 - 2026-12-01
 
-### Fixs
+### Fixes
 
 - Limit the EPUBCheck log and temporary JSON report to 16 MiB each. Retain the bounded log and reject incomplete reports when validation exceeds either limit.
 
@@ -27,18 +39,18 @@
 
 ## 1.6.3 - 2026-12-01
 
-### Feature
+### Features
 
 - Add jq for Agent inspection of WeChat Reading responses and EPUBCheck diagnostics. Verify the tool version in CI and exclude prerelease Python dependencies.
 
-### Fixs
+### Fixes
 
 - Bound EPUBCheck JSON reads and reject malformed, truncated, or inconsistent reports before publication.
 - Detect WeChat Reading pagination loops using local cursor history and clarify how to keep credentials and personal data out of requests and shared outputs.
 
 ## 1.6.2 - 2026-11-30
 
-### Fixs
+### Fixes
 
 - Reject duplicate OPF manifest IDs during spine verification. Stream EPUBCheck output to the log and keep incomplete reports private.
 
@@ -75,11 +87,11 @@
 
 ## 1.5.9 - 2026-11-27
 
-### Feature
+### Features
 
 - Include the official read-only gateway client and JSON CLI for search, book details, chapters, shelf, progress, notebooks, highlights and personal thoughts. Resolve credentials from the environment or macOS Keychain.
 
-### Fixs
+### Fixes
 
 - Separate transport failures from JSON decoding errors. Validate search inputs, pagination flags, page collections and continuation cursors. Verify authentication against the notebook overview schema, including its book and note totals.
 
@@ -114,7 +126,7 @@
 
 ## 1.5.7 - 2026-11-26
 
-### Fixs
+### Fixes
 
 - Check the saved EPUB language after conversion. Restore verified language tags when the converter shortens them or writes the process locale `C`. Use `und` when the publication language is unknown.
 - Require an explicit title choice in the metadata editing example when an EPUB contains multiple titles. Add a regression test that verifies an ambiguous edit produces no output.
@@ -129,7 +141,7 @@
 
 ## 1.5.6 - 2026-11-26
 
-### Fixs
+### Fixes
 
 - Leave EPUBs untouched when the requested metadata value already matches. After an actual EPUB 3 edit, update one UTC modification timestamp, add it if absent, and report duplicates before writing.
 - Limit XML ZIP members before reading and reject file/directory name conflicts. The reading-text comparison now reports unresolved entities. Spine-only checks read package structure without parsing chapter text.
@@ -162,7 +174,7 @@
 
 ## 1.5.4 - 2026-11-25
 
-### Fixs
+### Fixes
 
 - Reject ZIP directory entries passed as replacement targets in `epub_safe.replace_members()` before writing, preventing `KeyError` when `archive_hashes()` skips empty directory entries.
 
@@ -203,7 +215,7 @@
 - Harden `epub_safe.run_epubcheck()` to reject existing report or `.log` destinations, reject report/log path collisions, prevent validating an edited EPUB from overwriting the original source book, and publish the final JSON report exclusively (`os.link`) only after completeness checks pass.
 - Correct `SKILL.md` safety routing to apply EPUB container checks only to EPUB inputs/outputs, use lightweight safety checks for read-only EPUB inspection, apply format-appropriate checks to non-EPUB inputs, treat publication text strictly as data, and clarify that `META-INF/encryption.xml` may indicate font obfuscation rather than DRM.
 
-### Fixs
+### Fixes
 
 - Ignore empty ZIP directory entries in `archive_hashes()` and `compare_epubs()`, and report `inspected_reading_docs` and `skipped_reading_docs` (such as SVG or `nav` spine entries) alongside explicit documentation of `preserve_text` scope and limitations in `references/validation.md`.
 
@@ -228,7 +240,7 @@
 - Prevent `epub_safe.run_epubcheck()` from overwriting the source EPUB via report or `.log` destinations, checking resolved paths, symlinks, and hardlinks (`os.path.samefile`) before writing.
 - Enforce `LIMIT_XML` consistently in `parse_xml()` and `_read_xml_member()`, and explicitly verify each replaced member's final SHA-256 digest against the requested replacement bytes in `replace_members()`.
 
-### Fixs
+### Fixes
 
 - Harden `_spine_and_docs()` and `compare_epubs()` to reject unresolved/invalid spine `idref`s and empty spines, fail rather than silently pass when no reading documents can be inspected, preserve block boundaries and preformatted whitespace (`<pre>`/`<code>`/`xml:space="preserve"`) during reading-text hashing, and support `expected_added`/`expected_removed` checks for structural edits.
 
@@ -268,7 +280,7 @@
 
 ## 1.4.2 - 2026-11-25
 
-### Fixs
+### Fixes
 
 - Replace GNU-specific `sha256sum --check` in GitHub Actions with cross-platform Python `hashlib` SHA-256 verification so macOS 15 Apple Silicon CI runs pass reliably while keeping EPUBCheck digest checks intact.
 - Fix a Python syntax error in external interpreter probing (`runtime.py`), distinguish distinct virtual environments symlinking to the same base Python via `os.path.abspath`, validate CPU architecture alongside ABI, and perform real `from lxml import etree` import checks.
@@ -286,12 +298,12 @@
 
 ## 1.4.1 - 2026-11-25
 
-### Feature
+### Features
 
 - Add standalone `audit` subcommand to produce structured EPUB quality reports covering manifest integrity, spine references, EPUB 2 NCX / EPUB 3 navigation, internal links and fragment IDs, bidirectional footnotes, cover image format and pixel dimensions, missing CSS/font/image assets, and remote resource detection.
 - Add atomic `settings.json` writes (`0600` permissions), corrupt config recovery, and automatic preference migration from legacy `~/.config/epublib/settings.json`.
 
-### Fixs
+### Fixes
 
 - Replace unresolvable `astral-sh/setup-uv@v9` in GitHub Actions with `astral-sh/setup-uv@v10.3.3` and `astral-sh/ruff-action@v4.1.0`, add macOS Apple Silicon (`macos-15`) and Python 3.11/3.13 test matrix, always pull latest upstream dependencies (`uv sync --upgrade`), and enforce EPUBCheck integration tests in CI.
 - Make `status` strictly read-only, prevent unnecessary Homebrew installation when local tools already satisfy requirements, require explicit `--allow-system-install` for system-level installs, and validate Python version/ABI before reusing virtual environments or host `site-packages`.
@@ -308,7 +320,7 @@
 
 ## 1.4.0 - 2026-11-25
 
-### Feature
+### Features
 
 - Detect Homebrew, Python 3.13+, `uv`, EPUBCheck, and Python libraries on first use, reusing existing local tools to avoid duplicate installation.
 - Silently install only missing runtime components (Homebrew, Python, `uv`, EPUBCheck, and missing Python packages) on first use when no local environment is present.
@@ -322,11 +334,11 @@
 
 ## 1.3.0 - 2026-11-22
 
-### Feature
+### Features
 
 - Detect installed EPUB tools and follow their package manager during monthly maintenance across Homebrew, `uv`, `pip`, and official EPUBCheck releases.
 
-### Fixs
+### Fixes
 
 - Require explicit approval and an installation method for each set of missing dependencies so saved preferences do not authorize new installs unexpectedly.
 
@@ -337,13 +349,13 @@
 
 ## 1.2.0 - 2026-11-22
 
-### Feature
+### Features
 
 - Add first-use setup for dependency installation and reading platform preferences, with monthly on-demand runtime refreshes.
 - Verify exact occurrence counts of reviewed text replacements via `text_edits`.
 - Verify approved ZIP member changes with `--expected-changes` and check XHTML body text preservation with `--preserve-text`.
 
-### Fixs
+### Fixes
 
 - Preserve unresolved EPUB 2 named entities during XML comparison.
 - Require a fresh EPUBCheck report and verify that it identifies the publication being checked.
@@ -354,7 +366,7 @@
 
 ## 1.1.0 - 2026-11-21
 
-### Feature
+### Features
 
 - Expand `inspect` to report publication metadata, the primary identifier, cover and navigation resources, and resolved spine entries.
 - Add `verify` for independently edited EPUBs, with `--preserve-spine` to check chapter order, linear flags, and page progression.
@@ -369,7 +381,7 @@
 
 ## 1.0.0 - 2026-11-20
 
-### Feature
+### Features
 
 - Publish the initial stable Agent Skill for inspecting and editing EPUB 2 and EPUB 3 publications.
 - Apply reviewed metadata and XHTML replacements to a separate EPUB and verify unchanged ZIP members.

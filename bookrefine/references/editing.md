@@ -4,7 +4,7 @@ Use `lxml` for targeted XML, OPF, and NCX edits. Use Beautiful Soup with the `lx
 
 ## Targeted edits
 
-- Inspect the container and protection entries. Compare the requested values, markup, or assets with the source before reserializing anything. If a routine edit already matches, stop before migration, verification, or packaging. Update the modification timestamp only after an actual change is established.
+- Inspect the container and protection entries. Compare the requested values, markup, or assets with the source before reserializing anything. If a routine edit already matches, stop before migration, verification, or packaging. Update the [EPUB 3 modification timestamp](metadata.md#verify-metadata) only after an actual change.
 - Change only authorized members and the EPUB 3 modification timestamp. Preserve identifiers, rights, reading order, language attributes, links, footnotes, and untouched assets.
 - When removing a page, update the manifest, spine, navigation, and links that point to it. Keep image and font resources that retained content still references.
 - Use [candidate verification](validation.md) before delivery.
@@ -17,7 +17,7 @@ Use `lxml` for targeted XML, OPF, and NCX edits. Use Beautiful Soup with the `lx
 
 ## Migrate EPUB 2
 
-Create a migration baseline before applying the requested edit. Use the [EPUB Recommendation](https://www.w3.org/TR/epub/latest/) `Latest` and check these areas:
+For substantive EPUB 2 edits, migrate first unless the user requests EPUB 2 output. Verify the migration baseline against the [EPUB Recommendation](https://www.w3.org/TR/epub/latest/) `Latest` before applying the edit.
 
 - **Package**. Write OPF `version="3.0"` and the UTC `dcterms:modified` timestamp. Preserve edition identifiers, accessibility and fixed-layout metadata, and reading direction. Convert obsolete metadata attributes to refinements and declare the navigation and cover-image manifest properties.
 - **Navigation**. Build an XHTML navigation document that preserves the NCX hierarchy and fragment targets. Keep valid NCX when useful for compatibility. Repair broken links and conflicting `playOrder` values based on chapter semantics and keep any retained NCX in sync.

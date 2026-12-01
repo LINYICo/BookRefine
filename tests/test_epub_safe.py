@@ -171,7 +171,7 @@ class EpubSafeSecurityTests(unittest.TestCase):
 
             self.assertEqual(epub_safe.sha256_file(src), original_sha)
 
-    def test_epubcheck_cleans_up_java_on_timeout_and_output_overflow(self):
+    def test_epubcheck_cleans_up_java_when_validation_ends(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "source.epub"
@@ -190,31 +190,48 @@ class Wait {
             subprocess.run(["javac", str(java)], check=True)
             executable = root / "validator"
             executable.touch(mode=0o700)
-            for channel, write in (
-                ("timeout", "Path(sys.argv[-2]).write_text('partial'); java.wait()"),
-                ("log", "sys.stdout.buffer.write(b'x' * 8192)"),
-                ("report", "Path(sys.argv[-2]).write_bytes(b'x' * 8192)"),
+            for outcome, action, exception, message in (
+                ("timeout", "report.write_text('partial'); java.wait()", ValueError, "timed out"),
+                ("log", "sys.stdout.buffer.write(b'x' * 8192)", ValueError, "file size limit"),
+                ("report", "report.write_bytes(b'x' * 8192)", ValueError, "file size limit"),
+                (
+                    "interrupt",
+                    "report.write_text('partial'); os.kill(os.getppid(), signal.SIGINT); java.wait()",
+                    KeyboardInterrupt,
+                    "",
+                ),
+                (
+                    "success",
+                    "report.write_text(json.dumps({'checker': {'path': sys.argv[-1], "
+                    "'checkerVersion': 'test', 'nFatal': 0, 'nError': 0, 'nWarning': 0}, 'messages': []}))",
+                    None,
+                    "",
+                ),
             ):
-                with self.subTest(channel=channel):
-                    pidfile = root / f"{channel}.pid"
+                with self.subTest(outcome=outcome):
+                    pidfile = root / f"{outcome}.pid"
                     executable.write_text(
                         f"#!{sys.executable}\n"
-                        "import subprocess, sys, time\nfrom pathlib import Path\n"
+                        "import json, os, signal, subprocess, sys, time\nfrom pathlib import Path\n"
                         f"pidfile = Path({str(pidfile)!r})\n"
                         f"java = subprocess.Popen(['java', '-cp', {str(root)!r}, 'Wait', str(pidfile)])\n"
                         "while not pidfile.exists():\n    time.sleep(0.01)\n"
                         "print('EPUBCheck started', flush=True)\n"
-                        f"{write}\n"
+                        "report = Path(sys.argv[-2])\n"
+                        f"{action}\n"
                     )
-                    report = root / f"{channel}.json"
-                    diagnostic = "timed out" if channel == "timeout" else "file size limit"
+                    report = root / f"{outcome}.json"
                     try:
                         with (
                             patch.object(epub_safe, "LIMIT_CHECK_OUTPUT", 4096),
                             patch.object(epub_safe, "EPUBCHECK_TIMEOUT", 5),
-                            self.assertRaisesRegex(ValueError, diagnostic),
                         ):
-                            epub_safe.run_epubcheck(source, report, str(executable))
+                            if exception is None:
+                                diagnostics = epub_safe.run_epubcheck(source, report, str(executable))
+                                self.assertFalse(diagnostics.occurrences)
+                            else:
+                                with self.assertRaisesRegex(exception, message):
+                                    epub_safe.run_epubcheck(source, report, str(executable))
                         pid = int(pidfile.read_text())
                         deadline = time.monotonic() + 3
                         while True:
@@ -229,7 +246,7 @@ class Wait {
                         if pidfile.is_file() and (value := pidfile.read_text()):
                             with suppress(ProcessLookupError):
                                 os.kill(int(value), signal.SIGKILL)
-                    self.assertFalse(report.exists())
+                    self.assertEqual(report.exists(), exception is None)
                     log = report.with_suffix(".log")
                     self.assertTrue(log.read_bytes().startswith(b"EPUBCheck started"))
                     self.assertLessEqual(log.stat().st_size, 4096)

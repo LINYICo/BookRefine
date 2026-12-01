@@ -8,7 +8,8 @@
 
 ## EPUBCheck
 
-- Use EPUBCheck `Latest` for the [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/). Skip validation for read-only inspection and no-op edits unless requested. For a changed EPUB, validate source and candidate with the same version and fresh report paths. Reuse the baseline report when the input and validator are unchanged. Reject new fatal errors, errors, warnings, and extra occurrences with `assert_no_new_diagnostics()`. For conversion from another format, validate the EPUB output on its own.
+- Use EPUBCheck `Latest` for the [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/). Skip validation for read-only inspection and no-op edits unless requested. For a changed EPUB, validate source and candidate with the same version and fresh report paths. Reuse the baseline report when the input and validator are unchanged. Reject new fatal errors, errors, warnings, and extra occurrences with `assert_no_new_diagnostics()`.
+- For a new EPUB without an EPUB baseline, including conversion from another format, deliver the output only after a completed EPUBCheck run reports zero fatal errors, zero errors, and zero warnings. If validation fails or remains incomplete, keep the file staged and report the diagnostics.
 - Treat a missing, oversized, or malformed report as incomplete. Use jq to retain all diagnostic locations, including their file paths and line and column values:
 
   ```sh
@@ -34,4 +35,4 @@ For Apple Books delivery, follow the [Apple Books Asset Guide](https://help.appl
 - `replace_members()` preserves the source and rejects protected publications, existing destinations, empty replacements, and byte-identical edits. It produces a candidate only when a member changes. It compares output members against expected digests.
 - `compare_epubs()` compares member digests and can resolve unambiguous OPF spine references, check reading order and normalized XHTML spine text. Review skipped documents, markup, styling, and rendering separately.
 - `image_dimensions()` reads PNG, JPEG, and GIF dimensions from file headers.
-- `run_epubcheck()` caps the temporary JSON report and streamed log at 16 MiB each. On timeout or overflow it terminates the validator process group, retains the bounded log, and discards the temporary report. It publishes JSON only after verifying report identity, schema, diagnostic counts, and exit status.
+- `run_epubcheck()` caps the temporary JSON report and streamed log at 16 MiB each. It cleans up the validator process group after completion, timeout, or interruption. Failed or interrupted runs retain the bounded log and discard the temporary report. It publishes JSON only after verifying report identity, schema, diagnostic counts, and exit status.

@@ -16,7 +16,6 @@ from lxml import etree
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "bookrefine/scripts"
 sys.path.insert(0, str(SCRIPTS))
-sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from epub_fixtures import DC_NS, NCX_NS, make_bilingual_epub3, make_multichapter_epub2, make_valid_png
 
@@ -36,11 +35,7 @@ def _metadata_example():
 
 def _read_opf_summary(epub_path: Path) -> dict[str, str]:
     with ZipFile(epub_path) as zf:
-        container = epub_safe.parse_xml(epub_safe.read_xml_member(zf, epub_safe.CONTAINER))
-        opf_member = container.xpath(
-            "/c:container/c:rootfiles/c:rootfile[@media-type='application/oebps-package+xml']/@full-path",
-            namespaces={"c": "urn:oasis:names:tc:opendocument:xmlns:container"},
-        )[0]
+        opf_member = epub_safe.package_paths(zf)[0]
         opf_root = epub_safe.parse_xml(epub_safe.read_xml_member(zf, opf_member)).getroot()
     unique_id_ref = opf_root.get("unique-identifier", "")
     primary_id = ""
@@ -556,7 +551,7 @@ class RealToolIntegrationTests(unittest.TestCase):
             self.assertIn("English paragraph two", txt_content)
 
             diag = epub_safe.run_epubcheck(out_epub, root / "converted-check.json")
-            self.assertFalse(diag.has_errors)
+            self.assertFalse(diag.occurrences)
 
 
 class OfficialReleaseZipTests(unittest.TestCase):
@@ -578,7 +573,6 @@ class OfficialReleaseZipTests(unittest.TestCase):
                     "bookrefine/references/conversion.md",
                     "bookrefine/references/validation.md",
                     "bookrefine/references/weread.md",
-                    "bookrefine/scripts/weread/__init__.py",
                     "bookrefine/scripts/weread/auth.py",
                     "bookrefine/scripts/weread/client.py",
                     "bookrefine/scripts/weread/cli.py",
@@ -613,6 +607,14 @@ class OfficialReleaseZipTests(unittest.TestCase):
             )
 
             bin_dir = skill_dir / ".venv/bin"
+            subprocess.run(
+                [str(bin_dir / "python"), "-m", "scripts.weread.cli", "search", "--help"],
+                cwd=skill_dir,
+                env=standalone_env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+                timeout=30,
+            )
             work = root / "work"
             work.mkdir()
             src = work / "book.epub"
@@ -632,11 +634,7 @@ meta_out = work / "meta-edited.epub"
 body_out = work / "body-edited.epub"
 
 with ZipFile(src) as zf:
-    c = epub_safe.parse_xml(epub_safe.read_xml_member(zf, epub_safe.CONTAINER))
-    opf_member = c.xpath(
-        "/c:container/c:rootfiles/c:rootfile[@media-type='application/oebps-package+xml']/@full-path",
-        namespaces={{"c": "urn:oasis:names:tc:opendocument:xmlns:container"}},
-    )[0]
+    opf_member = epub_safe.package_paths(zf)[0]
     opf = epub_safe.parse_xml(epub_safe.read_xml_member(zf, opf_member))
 opf.find(".//{{http://purl.org/dc/elements/1.1/}}title").text = "Standalone Verified"
 modified = opf.find({MODIFIED!r})
@@ -662,18 +660,14 @@ b = epub_safe.run_epubcheck(src, work / "ec-src.json")
 a = epub_safe.run_epubcheck(body_out, work / "ec-body.json")
 epub_safe.assert_no_new_diagnostics(b, a)
 assert not a.has_errors
-print("STANDALONE_OK")
 """
-            proc = subprocess.run(
+            subprocess.run(
                 [str(bin_dir / "python"), "-c", smoke_script],
                 cwd=extract_dir,
                 env=standalone_env,
                 check=True,
-                capture_output=True,
-                text=True,
                 timeout=120,
             )
-            self.assertIn("STANDALONE_OK", proc.stdout)
 
             html_in = work / "in.html"
             html_in.write_text(
@@ -710,4 +704,4 @@ print("STANDALONE_OK")
             self.assertEqual(conv_summary["creator"], "Standalone Author")
             self.assertTrue(conv_summary["language"].startswith("en"))
             diag = epub_safe.run_epubcheck(epub_out, work / "ec-conv.json")
-            self.assertFalse(diag.has_errors)
+            self.assertFalse(diag.occurrences)

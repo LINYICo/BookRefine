@@ -11,6 +11,8 @@ BookRefine is a macOS Agent Skill for inspecting, editing, converting, and valid
 
 ## Tech stack
 
+All tools and dependencies use the latest stable releases (`Latest`).
+
 | Category | Technology | Role |
 | --- | --- | --- |
 | Runtime | CPython, uv | macOS runtime and dependency management |
@@ -54,20 +56,13 @@ flowchart TB
 
 ## Requirements
 
-BookRefine supports macOS and the latest stable CPython. Use [uv](https://docs.astral.sh/uv/), [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest), [Java](https://adoptium.net/), and [jq](https://jqlang.org/manual/) from their current stable releases.
+BookRefine supports macOS and CPython `Latest`. Install [uv](https://docs.astral.sh/uv/), [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest), [Java](https://adoptium.net/), and [jq](https://jqlang.org/manual/).
 
 ## Installation
 
 1. Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip).
 2. Copy `bookrefine/` into your agent client's skills directory. For Codex, use `~/.agents/skills/`.
-3. Run these commands from the installed skill directory:
-
-   ```sh
-   uv python install cpython --upgrade --no-bin
-   uv sync --python "$(uv python find --no-project --managed-python cpython)" --upgrade
-   epubcheck --version
-   jq --version
-   ```
+3. Follow the [runtime setup](bookrefine/SKILL.md#runtime) from the installed skill directory.
 
 ## Usage
 
@@ -85,7 +80,7 @@ Install [Shuck](https://github.com/ewhauser/shuck/releases/latest) alongside the
 sh tests/check.sh
 ```
 
-The script checks the current stable CPython version, runs lint and regression tests, and builds the archive from the same Git snapshot. To check staged changes, run `sh tests/check.sh "$(git write-tree)"`. Store real-book fixtures in `tests/Testfile/`.
+The script verifies the CPython version, runs lint and regression tests, and builds the archive from the same Git snapshot. To check staged changes, run `sh tests/check.sh "$(git write-tree)"`. Store real-book fixtures in `tests/Testfile/`.
 
 Push a `Release vX.Y.Z` commit to `main` to publish the tested archive. The release workflow creates the version tag for that commit after CI passes. Keep the version in `bookrefine/pyproject.toml`, `bookrefine/SKILL.md`, and the public release entry aligned.
 

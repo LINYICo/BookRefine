@@ -26,7 +26,7 @@ def main(argv=None):
     search = commands.add_parser("search")
     search.add_argument("keyword")
     search.add_argument("--context", required=True)
-    search.add_argument("--scope", type=int, choices=SEARCH_SCOPES, default=10)
+    search.add_argument("--scope", type=int, choices=SEARCH_SCOPES, default=argparse.SUPPRESS)
     for cmd in (search, thoughts, commands.add_parser("notebooks")):
         cmd.add_argument("--count", type=int)
         cmd.add_argument("--cursor", type=int)
