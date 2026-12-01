@@ -2,6 +2,12 @@
 
 Use lxml for targeted XML edits, Beautiful Soup with the lxml XML parser for XHTML queries, and epublib when rebuilding the manifest or navigation. Edit individual XHTML text nodes to preserve inline markup.
 
+## Parser safety
+
+Check the archive and read untrusted XML through `read_xml_member()` and `parse_xml()`. These helpers bound XML size and disable DTD loading, entity resolution, network access, and recovery. Stop an edit if it depends on an unresolved entity.
+
+Use Beautiful Soup for markup that has passed those checks. Its lxml builder uses recovery, and epublib selects that builder internally for XML resources without exposing per-parser settings on `EPUB()`. For untrusted publications, use epublib only on a checked working copy in a process with restricted file and network access. Keep untrusted markup out of downstream parsers if those safeguards are unavailable. [lxml parser options](https://lxml.de/parsing.html#parser-options) · [Beautiful Soup parser guide](https://www.crummy.com/software/BeautifulSoup/bs4/doc/#installing-a-parser) · [epublib source](https://gitlab.com/joaoseckler/epublib)
+
 ## Targeted edits
 
 - Inspect the container and protection entries. Compare requested values, markup, or assets with the source before serializing. Stop unchanged routine edits before migration, validation, or packaging.

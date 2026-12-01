@@ -43,11 +43,23 @@ class WeReadClient:
                         raise WeReadError("Authentication or access denied.")
                     if status == 429:
                         raise WeReadError("Rate limited. Try again later.")
-                    if 300 <= status < 400:
+                    if status == 204 or 300 <= status < 400:
                         raise WeReadError(f"Gateway HTTP error {status}.")
-                    length = response.length
-                    if length is not None and length > MAX_RESPONSE_BYTES:
-                        raise WeReadError("Gateway response exceeds the 8 MiB limit.")
+                    transfer = response.getheader("Transfer-Encoding")
+                    if transfer is not None and transfer.lower() != "chunked":
+                        raise WeReadError("Unsupported gateway transfer encoding.")
+                    declared = response.getheader("Content-Length") if transfer is None else None
+                    length = None
+                    if declared is not None:
+                        declared = declared.strip(" \t")
+                        if not (declared.isascii() and declared.isdecimal()):
+                            raise WeReadError("Invalid gateway Content-Length.")
+                        try:
+                            length = int(declared)
+                        except ValueError:
+                            raise WeReadError("Invalid gateway Content-Length.") from None
+                        if length > MAX_RESPONSE_BYTES:
+                            raise WeReadError("Gateway response exceeds the 8 MiB limit.")
                     raw = response.read(MAX_RESPONSE_BYTES + 1)
                     if len(raw) > MAX_RESPONSE_BYTES:
                         raise WeReadError("Gateway response exceeds the 8 MiB limit.")
@@ -68,6 +80,8 @@ class WeReadClient:
             return data
         except TimeoutError:
             error = "Gateway request timed out."
+        except http.client.IncompleteRead:
+            error = "Incomplete gateway response."
         except OSError, http.client.HTTPException:
             error = "Gateway connection failed."
         except ValueError, RecursionError:

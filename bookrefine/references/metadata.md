@@ -8,12 +8,12 @@ For an actual EPUB 3 change, update one unrefined `dcterms:modified` value in UT
 
 ## Inspect metadata
 
-Check the ZIP container before inspecting the publication with epublib.
+Start untrusted metadata inspection with `check_zip()`, `package_paths()`, and the bounded XML helpers in [validation](validation.md#safety-helpers). Use epublib on a checked working copy under the [editing safety rules](editing.md#parser-safety).
 
 ```python
 from epublib import EPUB
 
-with EPUB("source.epub", generator_tag=False) as book:
+with EPUB("candidate.epub", generator_tag=False) as book:
     print(book.metadata.title, book.metadata.language, book.metadata.identifier)
 ```
 

@@ -1,5 +1,17 @@
 # Releases
 
+## 1.7.1 - 2026-12-01
+
+### Improvements
+
+- Read WeChat Reading response framing through Python's public HTTP API while preserving the 8 MiB limit, chunked decoding, and truncation checks.
+- Use pathlib to detect existing output and report paths, including dangling symlinks.
+
+### Security
+
+- Reject invalid gateway framing and distinguish truncated responses from connection failures.
+- Clarify where to use the strict XML parser and when to isolate epublib while handling untrusted books.
+
 ## 1.7.0 - 2026-12-01
 
 ### Improvements

@@ -317,7 +317,7 @@ def replace_members(source: Path, output: Path, replacements: dict[str, bytes]) 
     _require(source.is_file(), "Source EPUB must be a regular file")
     _require(output.suffix.lower() == ".epub", "Output must have an .epub extension")
     _ensure_distinct_destination(source, output, "Output")
-    _require(not os.path.lexists(output), "Output file already exists; never overwrite an existing file")
+    _require(not output.exists(follow_symlinks=False), "Output file already exists; never overwrite an existing file")
     _require(bool(replacements), "Replacements mapping must not be empty")
 
     with source.open("rb") as stream, ZipFile(stream) as archive:
@@ -497,8 +497,8 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
     _ensure_distinct_destination(book, report, "EPUBCheck report")
     _ensure_distinct_destination(book, log_path, "EPUBCheck log")
     _require(report.resolve() != log_path.resolve(), f"EPUBCheck report and log paths must be distinct: {report}")
-    _require(not os.path.lexists(report), f"EPUBCheck report already exists: {report}")
-    _require(not os.path.lexists(log_path), f"EPUBCheck log already exists: {log_path}")
+    _require(not report.exists(follow_symlinks=False), f"EPUBCheck report already exists: {report}")
+    _require(not log_path.exists(follow_symlinks=False), f"EPUBCheck log already exists: {log_path}")
 
     book_resolved = book.resolve()
     cwd = Path.cwd()

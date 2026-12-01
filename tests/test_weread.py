@@ -3,7 +3,7 @@ import json
 import os
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from bookrefine.scripts.weread import auth, cli, client
 
@@ -43,7 +43,7 @@ class GatewayTests(unittest.TestCase):
         self.connection = factory.return_value
         self.response = self.connection.getresponse.return_value
         self.response.status = 200
-        self.response.length = None
+        self.response.getheader.return_value = None
         self.api = client.WeReadClient(KEY)
         self.factory = factory
 
@@ -127,27 +127,44 @@ class GatewayTests(unittest.TestCase):
 
     def test_response_size_limit_and_truncation(self):
         with patch.object(client, "MAX_RESPONSE_BYTES", 12):
-            self.response.length = 13
+            self.response.getheader.side_effect = {"Content-Length": "13"}.get
             with self.assertRaisesRegex(auth.WeReadError, "response exceeds"):
                 self.api.shelf()
             self.response.read.assert_not_called()
             self.response.close.assert_called_once()
 
-            self.response.length = None
-            self.response.read.side_effect = io.BytesIO(b" " * 20).read
-            with self.assertRaisesRegex(auth.WeReadError, "response exceeds"):
-                self.api.shelf()
-            self.response.read.assert_called_once_with(13)
-
-            self.response.read.side_effect = None
-            self.response.length = 3
-            self.response.read.return_value = b"{}"
-            with self.assertRaisesRegex(auth.WeReadError, "Incomplete gateway response"):
-                self.api.shelf()
-
-            self.response.length = 12
-            self.response.read.return_value = b'{"books":[]}'
-            self.assertEqual(self.api.shelf(), {"books": []})
+            for name, headers, body, error in (
+                ("fixed", b"Content-Length: 12", b'{"books":[]}', None),
+                ("fixed truncated", b"Content-Length: 3", b"{}", "Incomplete gateway response"),
+                ("unknown length", b"Connection: close", b" " * 20, "response exceeds"),
+                ("chunked", b"Transfer-Encoding: Chunked\r\nContent-Length: 99", b"2\r\n{}\r\n0\r\n\r\n", None),
+                ("chunked truncated", b"Transfer-Encoding: chunked", b"2\r\n{}", "Incomplete gateway response"),
+                ("chunked oversized", b"Transfer-Encoding: chunked", b"d\r\n" + b" " * 13, "response exceeds"),
+                (
+                    "ambiguous length",
+                    b"Content-Length: 2\r\nContent-Length: 3",
+                    b"{}",
+                    "Invalid gateway Content-Length",
+                ),
+                (
+                    "unsupported coding",
+                    b"Transfer-Encoding: gzip, chunked",
+                    b"",
+                    "Unsupported gateway transfer encoding",
+                ),
+            ):
+                with self.subTest(name):
+                    socket = Mock()
+                    socket.makefile.return_value = io.BytesIO(b"HTTP/1.1 200 OK\r\n" + headers + b"\r\n\r\n" + body)
+                    response = client.http.client.HTTPResponse(socket)
+                    response.begin()
+                    self.connection.getresponse.return_value = response
+                    if error:
+                        with self.assertRaisesRegex(auth.WeReadError, error):
+                            self.api.shelf()
+                    else:
+                        self.assertEqual(self.api.shelf(), {"books": []} if name == "fixed" else {})
+                    self.assertTrue(response.closed)
 
     def test_malformed_business_and_credential_echo_responses(self):
         for raw in [

@@ -25,9 +25,15 @@ import epub_safe
 
 class EpubSafeSecurityTests(unittest.TestCase):
     def test_xml_external_entity_and_limit_enforced(self):
-        xxe = b'<!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><root>&xxe;</root>'
-        tree = epub_safe.parse_xml(xxe)
-        self.assertNotIn("root:", tree.getroot().text or "")
+        with TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "fixture.dtd"
+            fixture.write_text("A local fixture with no XML declarations.")
+            declared = f'<!DOCTYPE root SYSTEM "{fixture.as_uri()}"><root/>'.encode()
+            self.assertEqual(epub_safe.parse_xml(declared).getroot().tag, "root")
+            external = f'<!DOCTYPE root [<!ENTITY sample SYSTEM "{fixture.as_uri()}">]><root>&sample;</root>'.encode()
+            self.assertIsNone(epub_safe.parse_xml(external).getroot().text)
+        xml = b'<!DOCTYPE root [<!ENTITY sample "internal">]><root>&sample;</root>'
+        self.assertIsNone(epub_safe.parse_xml(xml).getroot().text)
 
         oversized = b"<r>" + (b"x" * (epub_safe.LIMIT_XML + 1)) + b"</r>"
         with self.assertRaisesRegex(ValueError, "exceeds size limit"):
@@ -82,6 +88,12 @@ class EpubSafeSecurityTests(unittest.TestCase):
 
             with self.assertRaisesRegex(ValueError, "must not overwrite"):
                 epub_safe.replace_members(src, src, {"OPS/ch1.xhtml": b"x"})
+
+            dangling = root / "dangling.epub"
+            dangling.symlink_to(root / "missing.epub")
+            with self.assertRaisesRegex(ValueError, "already exists"):
+                epub_safe.replace_members(src, dangling, {"OPS/ch1.xhtml": b"x"})
+            self.assertTrue(dangling.is_symlink())
 
             for entry in ("signatures.xml", "rights.xml", "encryption.xml"):
                 with self.subTest(entry=entry):
@@ -162,6 +174,14 @@ class EpubSafeSecurityTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "already exists"):
                 epub_safe.run_epubcheck(src, root / "fresh.json")
             self.assertEqual(existing_log.read_text(encoding="utf-8"), "keep-log")
+
+            for suffix in (".json", ".log"):
+                dangling = root / f"dangling{suffix}"
+                dangling.symlink_to(root / "missing")
+                with self.assertRaisesRegex(ValueError, "already exists"):
+                    epub_safe.run_epubcheck(src, dangling.with_suffix(".json"))
+                self.assertTrue(dangling.is_symlink())
+                dangling.unlink()
 
             # Validating an edited EPUB must not overwrite the original source EPUB
             edited = root / "edited.epub"
