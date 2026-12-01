@@ -8,15 +8,14 @@
 
 ## EPUBCheck
 
-- Use EPUBCheck `Latest` and confirm it supports the target formal [W3C Recommendation](https://www.w3.org/TR/epub/latest/). Check the OPF version against the target. Validate the source and candidate for EPUB edits, or the output alone when converting to EPUB from another format. Use format-appropriate checks for non-EPUB outputs.
-- Skip conformance validation for routine read-only inspection unless requested. Use fresh report paths with `run_epubcheck()` and the same validator version for baseline and candidate. Reject any new fatal error, error, warning, or extra occurrence via `assert_no_new_diagnostics()`. A new EPUB with no EPUB baseline must pass without fatal errors, errors, or warnings.
+- Use EPUBCheck `Latest` for the [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/). Skip validation for read-only inspection and no-op edits unless requested. For a changed EPUB, validate source and candidate with the same version and fresh report paths. Reuse the baseline report when the input and validator are unchanged. Reject new fatal errors, errors, warnings, and extra occurrences with `assert_no_new_diagnostics()`. For conversion from another format, validate the EPUB output on its own.
 - Treat a missing, oversized, or malformed report as incomplete. Use jq to retain all diagnostic locations, including their file paths and line and column values:
 
   ```sh
   jq -c '.messages[] | select(.severity | IN("FATAL", "ERROR", "WARNING")) | {ID, severity, message, locations}' report.json
   ```
 
-- Full conformance requires a completed EPUBCheck run with zero fatal errors, errors, and warnings. Preserve valid content, retain diagnostics, and keep the validation standard intact. Explain unresolved findings and obtain acceptance for any source error that must remain in a targeted edit. Report content fidelity and reader rendering separately.
+- Full conformance delivery requires a completed EPUBCheck run with zero fatal errors, errors, and warnings. Keep the raw results. Explain spec-confirmed validator defects separately from unresolved book errors and obtain acceptance if either diagnostic must remain in a targeted delivery. Report content fidelity, reader rendering, and assistive technology checks separately.
 
 ## Three-stage verification
 
@@ -26,7 +25,7 @@
 
 ## Apple Books
 
-For Apple Books delivery, read the [Apple Books Asset Guide](https://help.apple.com/itc/booksassetguide/en.lproj/static.html). Check that the embedded cover and other interior images each stay within 5.6 million pixels (`width × height`). The separate storefront cover has its own requirements. Verify the layout, cover, table of contents, links, and footnote behavior in Apple Books as applicable. Never open an untrusted scripted EPUB in a reader that could run its scripts. Report rendering as unverified when safe preview is unavailable.
+For Apple Books delivery, follow the [Apple Books Asset Guide](https://help.apple.com/itc/booksassetguide/en.lproj/static.html). Check that the embedded cover and each interior image stay within 5.6 million pixels. The storefront cover has separate requirements. Sample rendering, navigation, links, and footnotes as applicable. When verifying accessibility, sample reading and navigation with VoiceOver and report the checks you could perform. Never open an untrusted scripted EPUB in a reader that could run its scripts.
 
 ## Safety helpers
 
@@ -35,4 +34,4 @@ For Apple Books delivery, read the [Apple Books Asset Guide](https://help.apple.
 - `replace_members()` preserves the source and rejects protected publications, existing destinations, empty replacements, and byte-identical edits. It produces a candidate only when a member changes. It compares output members against expected digests.
 - `compare_epubs()` compares member digests and can resolve unambiguous OPF spine references, check reading order and normalized XHTML spine text. Review skipped documents, markup, styling, and rendering separately.
 - `image_dimensions()` reads PNG, JPEG, and GIF dimensions from file headers.
-- `run_epubcheck()` caps the temporary JSON report and streamed log at 16 MiB each. On timeout or overflow it fails, retains the bounded log, and discards the temporary report. It publishes JSON only after verifying report identity, schema, diagnostic counts, and exit status. Use distinct report and log paths.
+- `run_epubcheck()` caps the temporary JSON report and streamed log at 16 MiB each. On timeout or overflow it terminates the validator process group, retains the bounded log, and discards the temporary report. It publishes JSON only after verifying report identity, schema, diagnostic counts, and exit status.

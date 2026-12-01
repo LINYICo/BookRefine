@@ -4,16 +4,16 @@ Use `lxml` for targeted XML, OPF, and NCX edits. Use Beautiful Soup with the `lx
 
 ## Targeted edits
 
-- Inspect the EPUB container and protection entries before making changes. Compare the requested text, markup, or asset with the source first.
+- Inspect the container and protection entries. Compare the requested values, markup, or assets with the source before reserializing anything. If a routine edit already matches, stop before migration, verification, or packaging. Update the modification timestamp only after an actual change is established.
 - Change only authorized members and the EPUB 3 modification timestamp. Preserve identifiers, rights, reading order, language attributes, links, footnotes, and untouched assets.
 - When removing a page, update the manifest, spine, navigation, and links that point to it. Keep image and font resources that retained content still references.
 - Use [candidate verification](validation.md) before delivery.
 
 ## Conformance repairs
 
-- Run EPUBCheck on the source for repair, optimization, or migration. Use each diagnostic’s file and locations to find the cause. Keep valid content and report any issue whose repair would require guessing or losing content.
+- Run EPUBCheck on the source for repair, optimization, or migration. Use the report locations and the applicable specification to distinguish book defects from validator defects. If the inspection yields no safe or authorized change, keep the source and report the baseline results without building a candidate.
 - Resolve a dangling OPF `refines` target to the verified existing metadata ID for the same entity, or restore the missing metadata from a verified source. Preserve the current edition’s own metadata.
-- [EPUBCheck can reject valid ARIA labels on navigation documents](https://github.com/w3c/epubcheck/issues/1729). Where this occurs, preserve the visible heading, roles, IDs, and links. Use a `title` with the same label if it preserves the navigation name and clears the diagnostic.
+- Preserve valid `aria-label` and `aria-labelledby` on EPUB `nav` elements, including heading references. See [ARIA in HTML](https://www.w3.org/TR/html-aria/#el-nav), [EPUBCheck #1726](https://github.com/w3c/epubcheck/issues/1726), and its duplicate [#1729](https://github.com/w3c/epubcheck/issues/1729). Retain the diagnostic and report the upstream defect. A required temporary workaround needs explicit user approval and evidence that accessible names, roles, content, and navigation still work. Keep the original and the unmodified diagnostic report.
 
 ## Migrate EPUB 2
 

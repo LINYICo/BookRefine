@@ -52,8 +52,6 @@ def edit_title(src: Path, out: Path, verified_title: str) -> bool:
         opf_tree = epub_safe.parse_xml(epub_safe.read_xml_member(zf, opf_member))
 
     opf_root = opf_tree.getroot()
-    if opf_root.get("version") != "3.0":
-        raise ValueError("Confirm EPUB 3 before applying this edit")
     meta = opf_root.find(f"{{{epub_safe.OPF}}}metadata")
     if meta is None:
         raise ValueError("Missing <metadata> element in OPF")
@@ -65,6 +63,8 @@ def edit_title(src: Path, out: Path, verified_title: str) -> bool:
     title = titles[0] if titles else None
     if title is not None and title.text == verified_title:
         return False
+    if opf_root.get("version") != "3.0":
+        raise ValueError("Confirm EPUB 3 before applying this edit")
 
     modified_tag = f"{{{epub_safe.OPF}}}meta"
     modified = [m for m in meta.findall(f"{modified_tag}[@property='dcterms:modified']") if "refines" not in m.attrib]

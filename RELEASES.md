@@ -1,5 +1,11 @@
 # Releases
 
+## 1.6.5 - 2026-12-01
+
+- Preserve valid ARIA navigation labels and report confirmed EPUBCheck false positives alongside the unfiltered diagnostics. Require explicit authorization for temporary workarounds.
+- Stop unchanged edits before migration, validation, or repackaging.
+- Terminate the EPUBCheck process group on timeout or output overflow so Java children cannot continue running.
+
 ## 1.6.4 - 2026-12-01
 
 - Limit the EPUBCheck log and temporary JSON report to 16 MiB each. Retain the bounded log and reject incomplete reports when validation exceeds either limit.

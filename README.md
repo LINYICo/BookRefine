@@ -13,7 +13,7 @@ BookRefine is a macOS Agent Skill for inspecting, editing, converting, and valid
 
 | Category | Technology | Role |
 | --- | --- | --- |
-| Runtime | CPython, uv | Latest stable macOS runtime and dependency management |
+| Runtime | CPython, uv | macOS runtime and dependency management |
 | EPUB processing | lxml, Beautiful Soup, epublib, ebook-convert | XML and XHTML editing, EPUB structure, and format conversion |
 | EPUB validation | W3C EPUB Recommendation, EPUBCheck, Java | Conformance checks |
 | WeChat Reading | HTTPS gateway, keyring | Read-only queries and macOS Keychain access |
@@ -54,11 +54,11 @@ flowchart TB
 
 ## Requirements
 
-BookRefine supports macOS and CPython `Latest`. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) `Latest` to manage the interpreter and dependencies. For EPUB conformance checks, install [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) and [Java](https://adoptium.net/) `Latest` and make both commands available on `PATH`. Use [jq](https://jqlang.org/manual/) `Latest` for Agent JSON queries and reuse your Homebrew installation when available.
+BookRefine supports macOS and the latest stable CPython. Use [uv](https://docs.astral.sh/uv/), [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest), [Java](https://adoptium.net/), and [jq](https://jqlang.org/manual/) from their current stable releases.
 
 ## Installation
 
-1. Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip), the sole uploaded asset for each new release.
+1. Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip).
 2. Copy `bookrefine/` into your agent client's skills directory. For Codex, use `~/.agents/skills/`.
 3. Run these commands from the installed skill directory:
 
@@ -71,19 +71,15 @@ BookRefine supports macOS and CPython `Latest`. Install [uv](https://docs.astral
 
 ## Usage
 
-Reuse the prepared `.venv` for book tasks. Refresh tools during setup or maintenance.
+Follow the [skill workflow](bookrefine/SKILL.md) and reuse the prepared `.venv` for book tasks.
 
-- Ask `$bookrefine` to correct a title, replace a cover, or repair navigation while preserving the original EPUB.
-- Ask `$bookrefine` to convert a document to EPUB and verify the result with EPUBCheck.
+- Ask `$bookrefine` to [edit or repair an EPUB](bookrefine/references/editing.md) while preserving its content and accessibility.
+- Ask `$bookrefine` to [validate an EPUB](bookrefine/references/validation.md) and report any remaining diagnostics.
 - Set up the [WeChat Reading gateway](bookrefine/references/weread.md) to query books and personal reading data.
-
-## Documentation
-
-Start with the [skill workflow](bookrefine/SKILL.md). Use the guides for [metadata](bookrefine/references/metadata.md), [editing and migration](bookrefine/references/editing.md), [conversion](bookrefine/references/conversion.md), and [validation and delivery](bookrefine/references/validation.md).
 
 ## Development
 
-Install [Shuck](https://github.com/ewhauser/shuck/releases/latest) `Latest` alongside the runtime tools. Setup and CI resolve stable releases of compatible dependencies and Ruff. uv excludes prerelease dependencies. Run the same checks as CI from the repository root:
+Install [Shuck](https://github.com/ewhauser/shuck/releases/latest) alongside the runtime tools. Run the same checks as CI from the repository root:
 
 ```sh
 sh tests/check.sh

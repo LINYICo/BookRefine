@@ -62,12 +62,12 @@ def _read_opf_summary(epub_path: Path) -> dict[str, str]:
 
 
 class RealToolIntegrationTests(unittest.TestCase):
-    def test_repair_unresolved_refinement_and_navigation_label(self):
+    def test_repair_unresolved_opf_refinement(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             clean, broken, fixed = (root / f"{name}.epub" for name in ("clean", "broken", "fixed"))
             make_bilingual_epub3(clean)
-            package, nav = "OPS/package.opf", "OPS/nav.xhtml"
+            package = "OPS/package.opf"
             with ZipFile(clean) as archive:
                 opf = (
                     archive.read(package)
@@ -76,25 +76,48 @@ class RealToolIntegrationTests(unittest.TestCase):
                         b"</metadata>", b'<meta refines="#author" property="file-as">Test Author</meta></metadata>'
                     )
                 )
-                toc = archive.read(nav).replace(
-                    b'<nav epub:type="toc">', b'<nav epub:type="toc" aria-labelledby="toc"><h2 id="toc">Contents</h2>'
-                )
-            epub_safe.replace_members(clean, broken, {package: opf, nav: toc})
+            epub_safe.replace_members(clean, broken, {package: opf})
             before = epub_safe.run_epubcheck(broken, root / "before.json")
-            self.assertEqual({item[1] for item in before.occurrences}, {"RSC-005"})
-            self.assertTrue(any("missing target id" in item[2] for item in before.occurrences))
+            self.assertTrue(before.has_errors)
+            self.assertTrue(any(item[3] == package for item in before.occurrences))
 
-            repaired = {
-                package: opf.replace(b'refines="#author"', b'refines="#writer"'),
-                nav: toc.replace(b'aria-labelledby="toc"', b'title="Contents"'),
-            }
-            epub_safe.replace_members(broken, fixed, repaired)
+            epub_safe.replace_members(broken, fixed, {package: opf.replace(b'refines="#author"', b'refines="#writer"')})
             after = epub_safe.run_epubcheck(fixed, root / "after.json")
             self.assertFalse(after.occurrences)
             epub_safe.assert_no_new_diagnostics(before, after)
-            epub_safe.compare_epubs(
-                broken, fixed, expected_changed=set(repaired), preserve_spine=True, preserve_text=True
-            )
+            epub_safe.compare_epubs(broken, fixed, expected_changed={package}, preserve_spine=True, preserve_text=True)
+
+    def test_metadata_edit_preserves_labelled_navigation(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            original, labelled, edited = (root / f"{name}.epub" for name in ("original", "labelled", "edited"))
+            make_bilingual_epub3(original)
+            nav = "OPS/nav.xhtml"
+            with ZipFile(original) as archive:
+                toc = archive.read(nav).replace(
+                    b'<nav epub:type="toc">', b'<nav epub:type="toc" aria-labelledby="toc"><h2 id="toc">Contents</h2>'
+                )
+            epub_safe.replace_members(original, labelled, {nav: toc})
+            self.assertTrue(_metadata_example()(labelled, edited, "Verified title"))
+            with ZipFile(edited) as archive:
+                self.assertEqual(archive.read(nav), toc)
+            before = epub_safe.run_epubcheck(labelled, root / "before.json")
+            after = epub_safe.run_epubcheck(edited, root / "after.json")
+            self.assertEqual(before.occurrences, after.occurrences)
+            epub_safe.assert_no_new_diagnostics(before, after)
+
+    def test_unchanged_epub2_title_needs_no_migration(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, output = root / "source.epub", root / "candidate.epub"
+            make_multichapter_epub2(source)
+            digest = epub_safe.sha256_file(source)
+            edit_title = _metadata_example()
+            self.assertFalse(edit_title(source, output, "旧版多章节测试书"))
+            with self.assertRaisesRegex(ValueError, "Confirm EPUB 3"):
+                edit_title(source, output, "New title")
+            self.assertFalse(output.exists())
+            self.assertEqual(epub_safe.sha256_file(source), digest)
 
     def test_surgical_metadata_edit_changes_only_opf_and_preserves_all_other_resources(self):
         with TemporaryDirectory() as tmp:

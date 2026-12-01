@@ -2,10 +2,13 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
+import time
 import unittest
 from collections import Counter
+from contextlib import suppress
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -168,45 +171,68 @@ class EpubSafeSecurityTests(unittest.TestCase):
 
             self.assertEqual(epub_safe.sha256_file(src), original_sha)
 
-    def test_epubcheck_timeout_keeps_log_and_withholds_report(self):
-        with TemporaryDirectory() as tmp:
-            root = Path(tmp)
-            source = root / "source.epub"
-            report = root / "check.json"
-            make_bilingual_epub3(source)
-
-            def interrupt(command, *, stdout, stderr, timeout):
-                stdout.write(b"EPUBCheck started")
-                Path(command[-2]).write_text("partial report")
-                raise subprocess.TimeoutExpired(command, timeout)
-
-            with patch.object(epub_safe.subprocess, "run", side_effect=interrupt):
-                with self.assertRaisesRegex(ValueError, "EPUBCheck timed out"):
-                    epub_safe.run_epubcheck(source, report)
-            self.assertFalse(report.exists())
-            self.assertEqual(report.with_suffix(".log").read_bytes(), b"EPUBCheck started")
-
-    def test_epubcheck_output_files_are_capped_during_execution(self):
+    def test_epubcheck_cleans_up_java_on_timeout_and_output_overflow(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             source = root / "source.epub"
             make_bilingual_epub3(source)
+            java = root / "Wait.java"
+            java.write_text(
+                """import java.nio.file.*;
+class Wait {
+    public static void main(String[] args) throws Exception {
+        Files.writeString(Path.of(args[0]), Long.toString(ProcessHandle.current().pid()));
+        Thread.sleep(60000);
+    }
+}
+"""
+            )
+            subprocess.run(["javac", str(java)], check=True)
             executable = root / "validator"
+            executable.touch(mode=0o700)
             for channel, write in (
+                ("timeout", "Path(sys.argv[-2]).write_text('partial'); java.wait()"),
                 ("log", "sys.stdout.buffer.write(b'x' * 8192)"),
                 ("report", "Path(sys.argv[-2]).write_bytes(b'x' * 8192)"),
             ):
                 with self.subTest(channel=channel):
-                    executable.write_text(f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\n{write}\n")
-                    executable.chmod(0o700)
+                    pidfile = root / f"{channel}.pid"
+                    executable.write_text(
+                        f"#!{sys.executable}\n"
+                        "import subprocess, sys, time\nfrom pathlib import Path\n"
+                        f"pidfile = Path({str(pidfile)!r})\n"
+                        f"java = subprocess.Popen(['java', '-cp', {str(root)!r}, 'Wait', str(pidfile)])\n"
+                        "while not pidfile.exists():\n    time.sleep(0.01)\n"
+                        "print('EPUBCheck started', flush=True)\n"
+                        f"{write}\n"
+                    )
                     report = root / f"{channel}.json"
-                    with (
-                        patch.object(epub_safe, "LIMIT_CHECK_OUTPUT", 4096),
-                        self.assertRaisesRegex(ValueError, "file size limit"),
-                    ):
-                        epub_safe.run_epubcheck(source, report, str(executable))
+                    diagnostic = "timed out" if channel == "timeout" else "file size limit"
+                    try:
+                        with (
+                            patch.object(epub_safe, "LIMIT_CHECK_OUTPUT", 4096),
+                            patch.object(epub_safe, "EPUBCHECK_TIMEOUT", 5),
+                            self.assertRaisesRegex(ValueError, diagnostic),
+                        ):
+                            epub_safe.run_epubcheck(source, report, str(executable))
+                        pid = int(pidfile.read_text())
+                        deadline = time.monotonic() + 3
+                        while True:
+                            state = subprocess.run(
+                                ["/bin/ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True
+                            ).stdout.strip()
+                            if not state or state.startswith("Z"):
+                                break
+                            self.assertLess(time.monotonic(), deadline, "Validator Java process survived")
+                            time.sleep(0.02)
+                    finally:
+                        if pidfile.is_file() and (value := pidfile.read_text()):
+                            with suppress(ProcessLookupError):
+                                os.kill(int(value), signal.SIGKILL)
                     self.assertFalse(report.exists())
-                    self.assertLessEqual(report.with_suffix(".log").stat().st_size, 4096)
+                    log = report.with_suffix(".log")
+                    self.assertTrue(log.read_bytes().startswith(b"EPUBCheck started"))
+                    self.assertLessEqual(log.stat().st_size, 4096)
                     self.assertFalse(list(root.glob(".bookrefine-check-*")))
 
     def test_epubcheck_rejects_oversized_and_malformed_reports(self):
@@ -223,7 +249,6 @@ class EpubSafeSecurityTests(unittest.TestCase):
             }
             message = {"severity": "WARNING", "ID": "TEST", "message": "Diagnostic", "locations": []}
             cases = [
-                (b" " * 513, "size limit"),
                 (b"[" * 500, "Invalid EPUBCheck JSON"),
                 ([], "structure"),
                 ({"checker": checker | {"nFatal": False}, "messages": [message]}, "structure"),
@@ -237,16 +262,17 @@ class EpubSafeSecurityTests(unittest.TestCase):
                     report = root / f"check-{index}.json"
                     payload_bytes = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
 
-                    def validate(command, *, stdout, stderr, timeout, content=payload_bytes):
-                        Path(command[-2]).write_bytes(content)
-                        return subprocess.CompletedProcess(command, 0)
+                    executable = root / "validator"
+                    executable.write_text(
+                        f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\n"
+                        f"Path(sys.argv[-2]).write_bytes({payload_bytes!r})\n"
+                    )
+                    executable.chmod(0o700)
 
                     with (
-                        patch.object(epub_safe, "LIMIT_CHECK_OUTPUT", 512),
-                        patch.object(epub_safe.subprocess, "run", side_effect=validate),
                         self.assertRaisesRegex(ValueError, diagnostic),
                     ):
-                        epub_safe.run_epubcheck(source, report)
+                        epub_safe.run_epubcheck(source, report, str(executable))
                     self.assertFalse(report.exists())
 
 

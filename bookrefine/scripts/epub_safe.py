@@ -11,6 +11,7 @@ import subprocess
 from bisect import bisect_left
 from collections import Counter
 from collections.abc import Iterator
+from contextlib import suppress
 from copy import copy
 from hashlib import file_digest, sha256
 from io import BytesIO
@@ -32,6 +33,7 @@ LIMIT_MEMBER = 256 * 1024**2
 LIMIT_TOTAL = 2 * 1024**3
 LIMIT_XML = 16 * 1024**2
 LIMIT_CHECK_OUTPUT = 16 * 1024**2
+EPUBCHECK_TIMEOUT = 180
 CHUNK_SIZE = 1024**2
 
 _BLOCK_TAGS = frozenset(
@@ -500,7 +502,7 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
         fresh = Path(tmp) / "result.json"
         with log_path.open("xb") as log_handle:
             try:
-                proc = subprocess.run(
+                proc = subprocess.Popen(
                     [
                         "/bin/sh",
                         "-c",
@@ -516,21 +518,29 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
                     ],
                     stdout=log_handle,
                     stderr=subprocess.STDOUT,
-                    timeout=180,
+                    start_new_session=True,
                 )
-            except subprocess.TimeoutExpired as exc:
-                raise ValueError(f"EPUBCheck timed out for {book}; see {log_path}") from exc
             except OSError as exc:
                 raise ValueError(f"Could not start EPUBCheck for {book}") from exc
-        _require(proc.returncode != 125, f"Could not apply EPUBCheck file size limits for {book}")
+            with proc:
+                try:
+                    status = proc.wait(timeout=EPUBCHECK_TIMEOUT)
+                except subprocess.TimeoutExpired:
+                    status = None
+                finally:
+                    capped = (
+                        proc.returncode == -signal.SIGXFSZ
+                        or os.fstat(log_handle.fileno()).st_size >= LIMIT_CHECK_OUTPUT
+                        or (fresh.is_file() and fresh.stat().st_size >= LIMIT_CHECK_OUTPUT)
+                    )
+                    if capped or proc.returncode not in {0, 1} or not fresh.is_file():
+                        with suppress(ProcessLookupError):
+                            os.killpg(proc.pid, signal.SIGKILL)
         exceeded = f"EPUBCheck log or JSON report reached the file size limit for {book}"
-        _require(
-            proc.returncode != -signal.SIGXFSZ
-            and log_path.stat().st_size < LIMIT_CHECK_OUTPUT
-            and (not fresh.is_file() or fresh.stat().st_size < LIMIT_CHECK_OUTPUT),
-            exceeded,
-        )
-        _require(proc.returncode in {0, 1} and fresh.is_file(), f"EPUBCheck did not complete for {book}")
+        _require(not capped, exceeded)
+        _require(status is not None, f"EPUBCheck timed out for {book}; see {log_path}")
+        _require(status != 125, f"Could not apply EPUBCheck file size limits for {book}")
+        _require(status in {0, 1} and fresh.is_file(), f"EPUBCheck did not complete for {book}")
         with fresh.open("rb") as handle:
             raw = handle.read(LIMIT_CHECK_OUTPUT + 1)
         _require(len(raw) < LIMIT_CHECK_OUTPUT, exceeded)
@@ -583,7 +593,7 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
             all(groups[s] == checker[k] for s, k in severity_keys.items()), f"Incomplete EPUBCheck report for {book}"
         )
         failed = bool(groups["FATAL"] or groups["ERROR"])
-        _require(proc.returncode == int(failed), "Unexpected EPUBCheck exit status")
+        _require(status == int(failed), "Unexpected EPUBCheck exit status")
         os.link(fresh, report)
     return Diagnostics(version, failed, counts)
 
