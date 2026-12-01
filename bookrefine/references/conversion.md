@@ -1,14 +1,21 @@
 # Format conversion
 
-Run `ebook-convert` from the skill environment in a [private staging directory](validation.md#candidate-files-and-delivery). Check input type, size, encoding, and local references. Inspect format-specific options before converting. Prevent embedded script execution and external resource loading. Restrict network and file access for untrusted files and stop if the client cannot provide isolation.
+Use `ebook-convert` from the prepared skill environment. Inspect input type, size, encoding, and local references. Check the container and protection entries for EPUB inputs. Isolate untrusted conversions with restricted file and network access. Stop if isolation is unavailable, and block embedded scripts and remote resources.
+
+Stage the output in a [private directory](validation.md#candidate-files-and-delivery). Check format-specific options before converting.
 
 ```sh
 /abs/path/to/bookrefine/.venv/bin/ebook-convert input.ext output.ext -h
-/abs/path/to/bookrefine/.venv/bin/ebook-convert /path/source.docx candidate.epub --epub-version 3
-/abs/path/to/bookrefine/.venv/bin/ebook-convert /path/source.epub candidate.txt
+/abs/path/to/bookrefine/.venv/bin/ebook-convert source.docx candidate.epub --epub-version 3
+/abs/path/to/bookrefine/.venv/bin/ebook-convert source.epub candidate.txt
 ```
 
-- For EPUB inputs, check the container and protection entries before conversion. Convert directly to the requested format.
-- For EPUB outputs, target the W3C EPUB Recommendation `Latest`. For text or HTML sources, pass verified `--title`, `--authors`, and `--language` values when known. Check that the saved title matches the edition and that `dc:language` preserves the verified language tag. Use `und` when the language is unknown.
-- Verify the output’s reading order, body text, navigation, images, and metadata where supported. For EPUB, inspect the OPF version and apply the [EPUBCheck delivery rules](validation.md#epubcheck). Repair confirmed issues surgically and rerun validation.
-- For other outputs, inspect content and structure using tools for that format. Report format losses such as styling, images, or footnote semantics when exporting plain text.
+## Convert to EPUB
+
+Use EPUB 3 and target the formal [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/). Supply verified `--title`, `--authors`, and `--language` when needed. Check that the saved OPF version, title, and language match the intended output. Restore verified language tags if the converter shortens them or writes a process locale. Use `und` when the language is unknown.
+
+Verify reading order, body text, navigation, images, and metadata. Apply the [zero-diagnostic delivery rule](validation.md#epubcheck) when the source is another format. Repair confirmed issues surgically and rerun verification.
+
+## Convert to another format
+
+Convert directly to the target, then verify its content and structure with format-appropriate tools. Report any losses in styling, images, or footnote semantics.

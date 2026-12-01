@@ -1,88 +1,76 @@
 # BookRefine
 
-BookRefine is a macOS Agent Skill for inspecting, editing, converting, and validating EPUBs and for querying WeChat Reading.
+BookRefine is a macOS agent skill for editing and validating EPUBs and querying WeChat Reading.
 
 ## Features
 
-- Inspect bibliographic metadata, update covers, and repair XHTML, navigation, or footnotes.
-- Migrate EPUB 2 or convert other e-book formats to the current W3C EPUB Recommendation.
-- Check container safety, content fidelity, reading order, and EPUBCheck diagnostics before delivering a separate candidate.
-- Use the read-only WeChat Reading gateway to search books and view shelves, progress, highlights, and personal notes.
+- Inspect metadata, replace covers, and repair XHTML, navigation, or footnotes.
+- Migrate EPUB 2 or convert other e-book formats to the W3C EPUB Recommendation.
+- Compare edits against the source, then verify the candidate for delivery.
+- Search books and query shelves, reading progress, highlights, and notes through the read-only WeChat Reading gateway.
 
 ## Tech stack
 
-All tools and dependencies use the latest stable releases (`Latest`).
-
-| Category | Technology | Role |
+| Category | Technology | Details |
 | --- | --- | --- |
-| Runtime | CPython, uv | macOS runtime and dependency management |
-| EPUB processing | lxml, Beautiful Soup, epublib, ebook-convert | XML and XHTML editing, EPUB structure, and format conversion |
-| EPUB validation | W3C EPUB Recommendation, EPUBCheck, Java | Conformance checks |
-| WeChat Reading | HTTPS gateway, keyring | Read-only queries and macOS Keychain access |
-| Agent JSON analysis | jq | Filter gateway responses and EPUBCheck diagnostics |
-| Development | unittest, Ruff, Shuck, GitHub Actions | Regression tests, linting, and release verification |
+| Runtime | CPython, uv | Managed Python on macOS |
+| EPUB editing | lxml, Beautiful Soup, epublib | Targeted markup edits and package reconstruction |
+| Conversion and validation | ebook-convert, EPUBCheck | Format conversion and EPUB diagnostics |
+| WeChat Reading | WeChat Reading gateway | Read-only HTTPS queries with macOS Keychain support |
 
 ## Architecture
 
 ```mermaid
 flowchart TB
-    Client["Agent client"] --> Skill["BookRefine skill"]
-    Skill --> EPUB["EPUB inspection, editing, and conversion"]
-    Skill --> WeRead["WeChat Reading CLI"]
-    EPUB --> Safety["epub_safe.py and EPUBCheck"]
-    Safety --> Candidate["Verified candidate and diagnostic reports"]
-    WeRead --> Credentials["Environment variable or macOS Keychain"]
-    WeRead --> Gateway["Read-only WeChat Reading gateway"]
-    Gateway --> Response["JSON results"]
+    Agent["Agent client"] --> Skill["BookRefine"]
+    Skill --> EPUB["EPUB editing and conversion"]
+    EPUB --> Validation["Fidelity checks and EPUBCheck"]
+    Skill --> CLI["WeChat Reading CLI"]
+    Keychain["Environment or macOS Keychain"] --> CLI
+    CLI --> Gateway["WeChat Reading gateway"]
 ```
 
 ## Project structure
 
 ```text
 .
-├── .github/                    # CI, release publishing, and dependency updates
-├── bookrefine/                 # Installable skill
-│   ├── SKILL.md                # Agent workflow and safety rules
-│   ├── agents/                 # Agent display metadata
-│   ├── pyproject.toml          # Python, dependencies, and Ruff settings
-│   ├── references/             # Task-specific guides
-│   └── scripts/                # EPUB safety helpers and WeChat Reading CLI
-├── tests/                      # Check script and automated tests
-│   └── Testfile/               # Local book fixtures
-├── RELEASES.md                 # Published release history
-├── shuck.toml                  # Shell lint settings
-└── LICENSE                     # MIT license
+├── .github/           # Checks and release publishing
+├── bookrefine/        # Installable skill
+│   ├── SKILL.md       # Agent workflow and safety rules
+│   ├── agents/        # Agent interface metadata
+│   ├── pyproject.toml # Runtime dependencies and tooling
+│   ├── references/    # Task guides
+│   └── scripts/       # EPUB helpers and WeChat Reading CLI
+├── tests/             # Automated checks and local fixture directory
+├── RELEASES.md        # Public release history
+└── LICENSE            # MIT license
 ```
 
 ## Requirements
 
-BookRefine supports macOS and CPython `Latest`. Install [uv](https://docs.astral.sh/uv/), [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest), [Java](https://adoptium.net/), and [jq](https://jqlang.org/manual/).
+BookRefine supports macOS. Use the latest stable toolchain and dependencies (`Latest`), including [uv](https://docs.astral.sh/uv/) to manage CPython. Install [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) and [Java](https://adoptium.net/) for conformance checks, and [jq](https://jqlang.org/manual/) to inspect JSON reports. WeChat Reading queries require an API key.
 
 ## Installation
 
-1. Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip).
-2. Copy `bookrefine/` into your agent client's skills directory. For Codex, use `~/.agents/skills/`.
-3. Follow the [runtime setup](bookrefine/SKILL.md#runtime) from the installed skill directory.
+1. Download and extract [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip).
+2. Copy the extracted `bookrefine/` directory into your agent client's skill directory. For Codex, use `~/.agents/skills/`.
+3. From the installed directory, follow the [runtime setup](bookrefine/SKILL.md#runtime).
 
 ## Usage
 
-Follow the [skill workflow](bookrefine/SKILL.md) and reuse the prepared `.venv` for book tasks.
-
-- Ask `$bookrefine` to [edit or repair an EPUB](bookrefine/references/editing.md) while preserving its content and accessibility.
-- Ask `$bookrefine` to [validate an EPUB](bookrefine/references/validation.md) and report any remaining diagnostics.
-- Set up the [WeChat Reading gateway](bookrefine/references/weread.md) to query books and personal reading data.
+Ask `$bookrefine` to replace a cover, repair navigation, convert a document, or explain EPUBCheck results. Use the [skill workflow](bookrefine/SKILL.md) for task-specific guidance and the [WeChat Reading setup](bookrefine/references/weread.md) for credential and query instructions.
 
 ## Development
 
-Install [Shuck](https://github.com/ewhauser/shuck/releases/latest) alongside the runtime tools. Run the same checks as CI from the repository root:
+Install [Shuck](https://github.com/ewhauser/shuck/releases/latest) alongside the runtime tools and run the checks from the repository root.
 
 ```sh
 sh tests/check.sh
 ```
 
-The script verifies the CPython version, runs lint and regression tests, and builds the archive from the same Git snapshot. To check staged changes, run `sh tests/check.sh "$(git write-tree)"`. Store real-book fixtures in `tests/Testfile/`.
+The check script tests and packages one Git snapshot. To use staged changes, run `sh tests/check.sh "$(git write-tree)"`. Keep real-book samples under `tests/Testfile/`.
 
-Push a `Release vX.Y.Z` commit to `main` to publish the tested archive. The release workflow creates the version tag for that commit after CI passes. Keep the version in `bookrefine/pyproject.toml`, `bookrefine/SKILL.md`, and the public release entry aligned.
+For an authorized release, align the versions in `bookrefine/pyproject.toml`, `bookrefine/SKILL.md`, and [RELEASES.md](RELEASES.md). Push a `Release vX.Y.Z` commit to `main` to publish the tested ZIP after CI passes.
 
 ## License
 
