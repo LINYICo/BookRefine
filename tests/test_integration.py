@@ -62,6 +62,40 @@ def _read_opf_summary(epub_path: Path) -> dict[str, str]:
 
 
 class RealToolIntegrationTests(unittest.TestCase):
+    def test_repair_unresolved_refinement_and_navigation_label(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            clean, broken, fixed = (root / f"{name}.epub" for name in ("clean", "broken", "fixed"))
+            make_bilingual_epub3(clean)
+            package, nav = "OPS/package.opf", "OPS/nav.xhtml"
+            with ZipFile(clean) as archive:
+                opf = (
+                    archive.read(package)
+                    .replace(b"<dc:creator>", b'<dc:creator id="writer">')
+                    .replace(
+                        b"</metadata>", b'<meta refines="#author" property="file-as">Test Author</meta></metadata>'
+                    )
+                )
+                toc = archive.read(nav).replace(
+                    b'<nav epub:type="toc">', b'<nav epub:type="toc" aria-labelledby="toc"><h2 id="toc">Contents</h2>'
+                )
+            epub_safe.replace_members(clean, broken, {package: opf, nav: toc})
+            before = epub_safe.run_epubcheck(broken, root / "before.json")
+            self.assertEqual({item[1] for item in before.occurrences}, {"RSC-005"})
+            self.assertTrue(any("missing target id" in item[2] for item in before.occurrences))
+
+            repaired = {
+                package: opf.replace(b'refines="#author"', b'refines="#writer"'),
+                nav: toc.replace(b'aria-labelledby="toc"', b'title="Contents"'),
+            }
+            epub_safe.replace_members(broken, fixed, repaired)
+            after = epub_safe.run_epubcheck(fixed, root / "after.json")
+            self.assertFalse(after.occurrences)
+            epub_safe.assert_no_new_diagnostics(before, after)
+            epub_safe.compare_epubs(
+                broken, fixed, expected_changed=set(repaired), preserve_spine=True, preserve_text=True
+            )
+
     def test_surgical_metadata_edit_changes_only_opf_and_preserves_all_other_resources(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)

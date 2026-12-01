@@ -186,6 +186,29 @@ class EpubSafeSecurityTests(unittest.TestCase):
             self.assertFalse(report.exists())
             self.assertEqual(report.with_suffix(".log").read_bytes(), b"EPUBCheck started")
 
+    def test_epubcheck_output_files_are_capped_during_execution(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source.epub"
+            make_bilingual_epub3(source)
+            executable = root / "validator"
+            for channel, write in (
+                ("log", "sys.stdout.buffer.write(b'x' * 8192)"),
+                ("report", "Path(sys.argv[-2]).write_bytes(b'x' * 8192)"),
+            ):
+                with self.subTest(channel=channel):
+                    executable.write_text(f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\n{write}\n")
+                    executable.chmod(0o700)
+                    report = root / f"{channel}.json"
+                    with (
+                        patch.object(epub_safe, "LIMIT_CHECK_OUTPUT", 4096),
+                        self.assertRaisesRegex(ValueError, "file size limit"),
+                    ):
+                        epub_safe.run_epubcheck(source, report, str(executable))
+                    self.assertFalse(report.exists())
+                    self.assertLessEqual(report.with_suffix(".log").stat().st_size, 4096)
+                    self.assertFalse(list(root.glob(".bookrefine-check-*")))
+
     def test_epubcheck_rejects_oversized_and_malformed_reports(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -219,7 +242,7 @@ class EpubSafeSecurityTests(unittest.TestCase):
                         return subprocess.CompletedProcess(command, 0)
 
                     with (
-                        patch.object(epub_safe, "LIMIT_REPORT", 512),
+                        patch.object(epub_safe, "LIMIT_CHECK_OUTPUT", 512),
                         patch.object(epub_safe.subprocess, "run", side_effect=validate),
                         self.assertRaisesRegex(ValueError, diagnostic),
                     ):

@@ -1,5 +1,11 @@
 # Releases
 
+## 1.6.4 - 2026-12-01
+
+- Limit the EPUBCheck log and temporary JSON report to 16 MiB each. Retain the bounded log and reject incomplete reports when validation exceeds either limit.
+- Keep file and line locations in jq diagnostics. Document repairs for dangling OPF refinements and navigation labels, and require a clean EPUBCheck run for full conformance.
+- Publish `BookRefine.zip` as the sole uploaded release asset.
+
 ## 1.6.3 - 2026-12-01
 
 - Add jq for Agent inspection of WeChat Reading responses and EPUBCheck diagnostics. Verify the tool version in CI and exclude prerelease Python dependencies.

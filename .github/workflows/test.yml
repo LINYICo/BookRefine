@@ -109,5 +109,5 @@ jobs:
               exit 0
             fi
           fi
-          gh release create "$TAG" BookRefine.zip BookRefine.zip.sha256 release-environment.txt \
+          gh release create "$TAG" BookRefine.zip \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "$TAG" --notes-file release-notes.md --latest

@@ -58,7 +58,7 @@ BookRefine supports macOS and CPython `Latest`. Install [uv](https://docs.astral
 
 ## Installation
 
-1. Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip).
+1. Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip), the sole uploaded asset for each new release.
 2. Copy `bookrefine/` into your agent client's skills directory. For Codex, use `~/.agents/skills/`.
 3. Run these commands from the installed skill directory:
 
@@ -71,7 +71,7 @@ BookRefine supports macOS and CPython `Latest`. Install [uv](https://docs.astral
 
 ## Usage
 
-Reuse the prepared `.venv` for book tasks. Use its Python and conversion executables directly. Check for upstream releases and refresh tools during setup or maintenance.
+Reuse the prepared `.venv` for book tasks. Refresh tools during setup or maintenance.
 
 - Ask `$bookrefine` to correct a title, replace a cover, or repair navigation while preserving the original EPUB.
 - Ask `$bookrefine` to convert a document to EPUB and verify the result with EPUBCheck.

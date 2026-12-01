@@ -10,13 +10,13 @@
 
 - Use EPUBCheck `Latest` and confirm it supports the target formal [W3C Recommendation](https://www.w3.org/TR/epub/latest/). Check the OPF version against the target. Validate the source and candidate for EPUB edits, or the output alone when converting to EPUB from another format. Use format-appropriate checks for non-EPUB outputs.
 - Skip conformance validation for routine read-only inspection unless requested. Use fresh report paths with `run_epubcheck()` and the same validator version for baseline and candidate. Reject any new fatal error, error, warning, or extra occurrence via `assert_no_new_diagnostics()`. A new EPUB with no EPUB baseline must pass without fatal errors, errors, or warnings.
-- Treat a rejected, oversized, or malformed report as incomplete. To inspect a published report, select only the relevant fields with jq:
+- Treat a missing, oversized, or malformed report as incomplete. Use jq to retain all diagnostic locations, including their file paths and line and column values:
 
   ```sh
-  jq -c '.messages[] | select(.severity | IN("FATAL", "ERROR", "WARNING")) | {severity, ID, message}' report.json
+  jq -c '.messages[] | select(.severity | IN("FATAL", "ERROR", "WARNING")) | {ID, severity, message, locations}' report.json
   ```
 
-- Report inherited diagnostics and obtain acceptance for any unresolved source error that must remain. Never label an EPUB fully conformant when validation was unavailable, incomplete, or found unresolved fatal errors or errors. Report content fidelity and reader rendering separately.
+- Full conformance requires a completed EPUBCheck run with zero fatal errors, errors, and warnings. Preserve valid content, retain diagnostics, and keep the validation standard intact. Explain unresolved findings and obtain acceptance for any source error that must remain in a targeted edit. Report content fidelity and reader rendering separately.
 
 ## Three-stage verification
 
@@ -35,4 +35,4 @@ For Apple Books delivery, read the [Apple Books Asset Guide](https://help.apple.
 - `replace_members()` preserves the source and rejects protected publications, existing destinations, empty replacements, and byte-identical edits. It produces a candidate only when a member changes. It compares output members against expected digests.
 - `compare_epubs()` compares member digests and can resolve unambiguous OPF spine references, check reading order and normalized XHTML spine text. Review skipped documents, markup, styling, and rendering separately.
 - `image_dimensions()` reads PNG, JPEG, and GIF dimensions from file headers.
-- `run_epubcheck()` reads at most 16 MiB of JSON plus one overflow byte. It checks report identity, schema, diagnostic counts, and exit status before publishing the report. Use distinct report and log paths. Tool output is streamed to the log, which is kept if validation times out.
+- `run_epubcheck()` caps the temporary JSON report and streamed log at 16 MiB each. On timeout or overflow it fails, retains the bounded log, and discards the temporary report. It publishes JSON only after verifying report identity, schema, diagnostic counts, and exit status. Use distinct report and log paths.

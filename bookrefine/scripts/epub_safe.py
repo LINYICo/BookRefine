@@ -4,6 +4,7 @@ import json
 import os
 import posixpath
 import re
+import signal
 import stat
 import struct
 import subprocess
@@ -30,7 +31,7 @@ PROTECTION = frozenset({"META-INF/encryption.xml", "META-INF/rights.xml", "META-
 LIMIT_MEMBER = 256 * 1024**2
 LIMIT_TOTAL = 2 * 1024**3
 LIMIT_XML = 16 * 1024**2
-LIMIT_REPORT = 16 * 1024**2
+LIMIT_CHECK_OUTPUT = 16 * 1024**2
 CHUNK_SIZE = 1024**2
 
 _BLOCK_TAGS = frozenset(
@@ -500,7 +501,19 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
         with log_path.open("xb") as log_handle:
             try:
                 proc = subprocess.run(
-                    [executable, "--maxOfEachMessage", "unlimited", "--json", str(fresh), str(book_resolved)],
+                    [
+                        "/bin/sh",
+                        "-c",
+                        'ulimit -f "$1" || exit 125; shift; exec "$@"',
+                        "epubcheck",
+                        str(LIMIT_CHECK_OUTPUT // 1024),
+                        executable,
+                        "--maxOfEachMessage",
+                        "unlimited",
+                        "--json",
+                        str(fresh),
+                        str(book_resolved),
+                    ],
                     stdout=log_handle,
                     stderr=subprocess.STDOUT,
                     timeout=180,
@@ -509,10 +522,18 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
                 raise ValueError(f"EPUBCheck timed out for {book}; see {log_path}") from exc
             except OSError as exc:
                 raise ValueError(f"Could not start EPUBCheck for {book}") from exc
+        _require(proc.returncode != 125, f"Could not apply EPUBCheck file size limits for {book}")
+        exceeded = f"EPUBCheck log or JSON report reached the file size limit for {book}"
+        _require(
+            proc.returncode != -signal.SIGXFSZ
+            and log_path.stat().st_size < LIMIT_CHECK_OUTPUT
+            and (not fresh.is_file() or fresh.stat().st_size < LIMIT_CHECK_OUTPUT),
+            exceeded,
+        )
         _require(proc.returncode in {0, 1} and fresh.is_file(), f"EPUBCheck did not complete for {book}")
         with fresh.open("rb") as handle:
-            raw = handle.read(LIMIT_REPORT + 1)
-        _require(len(raw) <= LIMIT_REPORT, f"EPUBCheck JSON report exceeds the size limit for {book}")
+            raw = handle.read(LIMIT_CHECK_OUTPUT + 1)
+        _require(len(raw) < LIMIT_CHECK_OUTPUT, exceeded)
         try:
             data = json.loads(raw)
         except ValueError, RecursionError:
