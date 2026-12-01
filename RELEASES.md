@@ -1,5 +1,17 @@
 # Releases
 
+## 1.7.0 - 2026-12-01
+
+### Improvements
+
+- Clarify that edited EPUBs require source and candidate validation with the same EPUBCheck version. Link EPUB 2 migration guidance to the formal W3C EPUB Recommendation.
+- Add validation and delivery to the skill's task guides. Document how to display WeChat Reading dates and durations and choose a reading or book details link.
+
+### Security
+
+- Require verified metadata and user authorization before resolving duplicate or ambiguous fields. Preserve EPUB identifiers and existing metadata references.
+- Keep WeChat Reading credentials in secure input or approved credential storage. Treat gateway responses as untrusted and upgrade notices as informational.
+
 ## 1.6.6 - 2026-12-01
 
 ### Improvements

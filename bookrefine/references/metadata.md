@@ -2,9 +2,9 @@
 
 ## Verify metadata
 
-Cross-check title, contributors, publisher, date, language, series, and ISBN against the publication or a verified catalog. Preserve the publication's identifier, date, rights, and attribution. A verified print ISBN can go in `dc:source` when the digital edition has none.
+Verify title, contributors, publisher, date, language, series, and ISBN against the publication or an authoritative catalog. Add only verified values. Keep the primary EPUB identifier and EPUB 2 NCX UID stable. Preserve existing IDs, attributes, refinements, dates, rights, and attribution unless the user authorizes a verified correction. A verified print ISBN can go in `dc:source` when the digital edition has none.
 
-For an actual EPUB 3 change, update one unrefined `dcterms:modified` value in UTC (`YYYY-MM-DDThh:mm:ssZ`). Add it if missing and resolve duplicates before writing.
+For an actual EPUB 3 change, update one unrefined `dcterms:modified` value in UTC (`YYYY-MM-DDThh:mm:ssZ`). Add it if missing. Ask for authorization before resolving duplicate or ambiguous metadata.
 
 ## Inspect metadata
 
@@ -21,7 +21,7 @@ Use `book.write()` for structural work when reserializing the container is accep
 
 ## Edit a title
 
-Use the example for a single EPUB 3 package with at most one title. For multiple titles, use verified OPF refinements to choose the target. For a substantive EPUB 2 edit, [migrate first](editing.md#migrate-epub-2). Pass an unused staged path as `out` and follow the [delivery checks](validation.md#candidate-files-and-delivery).
+Use the example for a single EPUB 3 package with at most one title. For multiple titles, use verified OPF refinements to identify the intended title and confirm the target with the user before editing. For a substantive EPUB 2 edit, [migrate first](editing.md#migrate-epub-2). Pass an unused staged path as `out` and follow the [delivery checks](validation.md#candidate-files-and-delivery).
 
 ```python
 import sys

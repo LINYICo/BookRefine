@@ -4,7 +4,7 @@ description: Inspect, edit, convert, and validate EPUBs on macOS. Use for metada
 license: MIT
 compatibility: macOS with Python and uv. EPUB validation requires EPUBCheck and Java. Use jq for JSON reports.
 metadata:
-  version: "1.6.6"
+  version: "1.7.0"
 ---
 
 # BookRefine
@@ -34,4 +34,5 @@ Run Python and `ebook-convert` from the prepared `.venv/bin/` for routine tasks.
 - [Metadata and covers](references/metadata.md)
 - [Editing and migration](references/editing.md)
 - [Format conversion](references/conversion.md)
+- [Validation and delivery](references/validation.md)
 - [WeChat Reading setup and queries](references/weread.md)

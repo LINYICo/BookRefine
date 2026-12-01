@@ -8,7 +8,7 @@
 
 ## EPUBCheck
 
-- Use the latest stable EPUBCheck. Skip checks for routine inspection and no-op edits unless requested. For a changed EPUB, use the same validator version and fresh report paths. Reuse an existing baseline only when both the input and validator are unchanged.
+- Use the latest stable EPUBCheck. Skip checks for routine inspection and no-op edits unless requested. For a changed EPUB, validate the source and candidate with the same EPUBCheck version and fresh report paths. Reuse an existing source report only when the source bytes and validator version match.
 - Use `assert_no_new_diagnostics()` to reject new fatal errors, errors, warnings, and extra occurrences. Explain confirmed validator defects separately from unresolved publication errors. Obtain acceptance for residual findings in targeted delivery.
 - Require a complete run with **zero fatal errors, zero errors, and zero warnings** for full conformance claims or delivery of a new EPUB without an EPUB baseline. If the run fails or is incomplete, report the findings and withhold the candidate.
 - Keep the raw report. A missing, malformed, or oversized report is incomplete. Use jq to retain the diagnostic ID, severity, message, and all locations.

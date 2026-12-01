@@ -19,9 +19,9 @@ Keep valid `aria-label` and `aria-labelledby` attributes on EPUB navigation. Ret
 
 ## Migrate EPUB 2
 
-Migrate substantive EPUB 2 edits unless the user requests EPUB 2 output. Prepare and verify a migration baseline before applying the requested edit.
+Migrate substantive EPUB 2 edits to the latest formal W3C EPUB Recommendation unless the user requests EPUB 2 output. Prepare and verify a migration baseline before applying the requested edit. [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/)
 
-- **Package**. Use OPF `version="3.0"` and one UTC modification timestamp. Preserve identifiers, reading direction, accessibility and fixed-layout metadata. Convert obsolete metadata attributes to refinements and declare navigation and cover resources.
+- **Package**. EPUB 3 packages declare OPF `version="3.0"`, including under EPUB 3.3. Write one UTC modification timestamp. Preserve identifiers, reading direction, and accessibility and fixed-layout metadata. Convert obsolete metadata attributes to refinements and declare navigation and cover resources.
 - **Navigation**. Preserve NCX hierarchy and fragment targets in the XHTML navigation document. Retain valid NCX when useful and keep it synchronized. Repair invalid links and `playOrder` values based on chapter semantics.
 - **Content**. Update legacy XHTML where needed. Preserve text, language, styles, assets, footnotes, MathML, SVG, and media overlays. Stop if migration would lose content or touch protected assets.
 
