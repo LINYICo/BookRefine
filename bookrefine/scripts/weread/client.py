@@ -92,29 +92,36 @@ class WeReadClient:
     def highlights(self, book_id):
         return self._request("/book/bookmarklist", bookId=book_id)
 
-    def search(self, keyword, context, scope=10, count=None, cursor=None):
+    def search(self, keyword, context, scope=10, count=None, cursor=None, *, seen_cursors=()):
         if (
             not all(isinstance(v, str) and v.strip() for v in (keyword, context))
             or type(scope) is not int
             or scope not in SEARCH_SCOPES
         ):
             raise WeReadError("Supply a search term, context and supported book search scope.")
-        return self._page("/store/search", "maxIdx", cursor, count, keyword=keyword, context=context, scope=scope)
+        return self._page(
+            "/store/search", "maxIdx", cursor, count, seen_cursors, keyword=keyword, context=context, scope=scope
+        )
 
-    def notebooks(self, count=None, cursor=None):
-        return self._page("/user/notebooks", "lastSort", cursor, count)
+    def notebooks(self, count=None, cursor=None, *, seen_cursors=()):
+        return self._page("/user/notebooks", "lastSort", cursor, count, seen_cursors)
 
-    def thoughts(self, book_id, count=None, cursor=None):
-        return self._page("/review/list/mine", "synckey", cursor, count, bookid=book_id)
+    def thoughts(self, book_id, count=None, cursor=None, *, seen_cursors=()):
+        return self._page("/review/list/mine", "synckey", cursor, count, seen_cursors, bookid=book_id)
 
-    def _page(self, api_name, cursor_field, cursor, count, **params):
+    def _page(self, api_name, cursor_field, cursor, count, seen_cursors, **params):
         if (count is not None and (type(count) is not int or count < 1)) or (
             cursor is not None and (type(cursor) is not int or cursor < 0)
         ):
             raise WeReadError("Count must be positive and cursor nonnegative.")
+        if not isinstance(seen_cursors, (tuple, list, set, frozenset)) or any(
+            type(value) is not int or value < 0 for value in seen_cursors
+        ):
+            raise WeReadError("Cursor history must contain nonnegative integers.")
+        if cursor in seen_cursors:
+            raise WeReadError("Requested cursor already appears in pagination history.")
         data = self._request(api_name, count=count, **params, **{cursor_field: cursor})
         next_cursor = None
-        # The aggregate search overview can omit the flag and provides no continuation.
         overview = params.get("scope") == 0 and not cursor and isinstance(data.get("sid"), str) and data["sid"]
         flag = data.get("hasMore", 0 if overview else None)
         if type(flag) is not int or flag not in (0, 1):
@@ -133,8 +140,10 @@ class WeReadClient:
                     next_cursor = data["synckey"]
             except KeyError, TypeError, IndexError, AttributeError, StopIteration:
                 pass
-            if type(next_cursor) is not int or next_cursor <= 0 or next_cursor == cursor:
-                raise WeReadError("Missing or repeated gateway pagination cursor.")
+            if type(next_cursor) is not int or next_cursor <= 0:
+                raise WeReadError("Missing or invalid gateway pagination cursor.")
+            if next_cursor == cursor or next_cursor in seen_cursors:
+                raise WeReadError("Repeated gateway pagination cursor.")
             if cursor and (
                 (cursor_field == "maxIdx" and next_cursor < cursor)
                 or (cursor_field == "lastSort" and next_cursor > cursor)

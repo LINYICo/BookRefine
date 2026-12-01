@@ -10,6 +10,12 @@
 
 - Use EPUBCheck `Latest` and confirm it supports the target formal [W3C Recommendation](https://www.w3.org/TR/epub/latest/). Check the OPF version against the target. Validate the source and candidate for EPUB edits, or the output alone when converting to EPUB from another format. Use format-appropriate checks for non-EPUB outputs.
 - Skip conformance validation for routine read-only inspection unless requested. Use fresh report paths with `run_epubcheck()` and the same validator version for baseline and candidate. Reject any new fatal error, error, warning, or extra occurrence via `assert_no_new_diagnostics()`. A new EPUB with no EPUB baseline must pass without fatal errors, errors, or warnings.
+- Treat a rejected, oversized, or malformed report as incomplete. To inspect a published report, select only the relevant fields with jq:
+
+  ```sh
+  jq -c '.messages[] | select(.severity | IN("FATAL", "ERROR", "WARNING")) | {severity, ID, message}' report.json
+  ```
+
 - Report inherited diagnostics and obtain acceptance for any unresolved source error that must remain. Never label an EPUB fully conformant when validation was unavailable, incomplete, or found unresolved fatal errors or errors. Report content fidelity and reader rendering separately.
 
 ## Three-stage verification
@@ -26,7 +32,7 @@ For Apple Books delivery, read the [Apple Books Asset Guide](https://help.apple.
 
 - `check_zip()` checks the EPUB mimetype, paths, compression, and expanded sizes. Use `protection_entries()` to identify encryption, rights, or signatures.
 - `read_xml_member()` bounds XML reads. `parse_xml()` parses XML with external resolution disabled.
-- `replace_members()` preserves the source, rejects protected publications and existing destinations, and skips empty or byte-identical edits. It compares output members against expected digests.
+- `replace_members()` preserves the source and rejects protected publications, existing destinations, empty replacements, and byte-identical edits. It produces a candidate only when a member changes. It compares output members against expected digests.
 - `compare_epubs()` compares member digests and can resolve unambiguous OPF spine references, check reading order and normalized XHTML spine text. Review skipped documents, markup, styling, and rendering separately.
 - `image_dimensions()` reads PNG, JPEG, and GIF dimensions from file headers.
-- `run_epubcheck()` checks report identity, completeness, and exit status before publishing the JSON report. Use distinct report and log paths. Tool output is streamed to the log, which is kept if validation times out.
+- `run_epubcheck()` reads at most 16 MiB of JSON plus one overflow byte. It checks report identity, schema, diagnostic counts, and exit status before publishing the report. Use distinct report and log paths. Tool output is streamed to the log, which is kept if validation times out.

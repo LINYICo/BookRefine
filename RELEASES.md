@@ -1,5 +1,11 @@
 # Releases
 
+## 1.6.3 - 2026-12-01
+
+- Add jq for Agent inspection of WeChat Reading responses and EPUBCheck diagnostics. Verify the tool version in CI and exclude prerelease Python dependencies.
+- Bound EPUBCheck JSON reads and reject malformed, truncated, or inconsistent reports before publication.
+- Detect WeChat Reading pagination loops using local cursor history and clarify how to keep credentials and personal data out of requests and shared outputs.
+
 ## 1.6.2 - 2026-11-30
 
 - Use uv-managed CPython and reuse the prepared environment for everyday book tasks.

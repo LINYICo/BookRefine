@@ -510,7 +510,7 @@ class OfficialReleaseZipTests(unittest.TestCase):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
             with ZipFile(official_zip) as zf:
-                names = set(zf.namelist())
+                names = {info.filename for info in zf.infolist() if not info.is_dir()}
                 required = {
                     "LICENSE",
                     "bookrefine/SKILL.md",
@@ -527,14 +527,10 @@ class OfficialReleaseZipTests(unittest.TestCase):
                     "bookrefine/scripts/weread/cli.py",
                     "bookrefine/scripts/epub_safe.py",
                 }
-                self.assertTrue(required.issubset(names), f"Missing files: {required - names}")
+                self.assertEqual(names, required)
                 license_text = zf.read("LICENSE").decode("utf-8")
                 self.assertIn("MIT License", license_text)
                 self.assertIn("Copyright", license_text)
-                forbidden = ("__pycache__", ".venv", "tests/", "skill.py", "runtime.py", "audit.py", "uv.lock", ".epub")
-                for name in names:
-                    for marker in forbidden:
-                        self.assertNotIn(marker, name, f"Forbidden entry in BookRefine.zip: {name}")
                 extract_dir = root / "standalone"
                 zf.extractall(extract_dir)
 

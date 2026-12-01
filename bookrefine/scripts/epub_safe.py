@@ -27,10 +27,10 @@ OPF = "http://www.idpf.org/2007/opf"
 XHTML = "http://www.w3.org/1999/xhtml"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 PROTECTION = frozenset({"META-INF/encryption.xml", "META-INF/rights.xml", "META-INF/signatures.xml"})
-APPLE_MAX_IMAGE_PIXELS = 5_600_000
 LIMIT_MEMBER = 256 * 1024**2
 LIMIT_TOTAL = 2 * 1024**3
 LIMIT_XML = 16 * 1024**2
+LIMIT_REPORT = 16 * 1024**2
 CHUNK_SIZE = 1024**2
 
 _BLOCK_TAGS = frozenset(
@@ -510,40 +510,61 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
             except OSError as exc:
                 raise ValueError(f"Could not start EPUBCheck for {book}") from exc
         _require(proc.returncode in {0, 1} and fresh.is_file(), f"EPUBCheck did not complete for {book}")
+        with fresh.open("rb") as handle:
+            raw = handle.read(LIMIT_REPORT + 1)
+        _require(len(raw) <= LIMIT_REPORT, f"EPUBCheck JSON report exceeds the size limit for {book}")
         try:
-            data = json.loads(fresh.read_text(encoding="utf-8"))
-        except ValueError as exc:
-            raise ValueError(f"Invalid EPUBCheck JSON report for {book}; see {log_path}") from exc
-        checker = data["checker"]
-        _require(
-            Path(checker["path"]).resolve() == book_resolved and bool(checker["checkerVersion"]),
-            f"Unexpected EPUBCheck identity for {book}",
-        )
+            data = json.loads(raw)
+        except ValueError, RecursionError:
+            raise ValueError(f"Invalid EPUBCheck JSON report for {book}") from None
+
+        invalid = f"Invalid EPUBCheck report structure for {book}; see {log_path}"
+        _require(isinstance(data, dict), invalid)
+        checker, messages = data.get("checker"), data.get("messages")
+        _require(isinstance(checker, dict) and isinstance(messages, list), invalid)
+        path, version = checker.get("path"), checker.get("checkerVersion")
+        _require(isinstance(path, str) and bool(path) and "\0" not in path, invalid)
+        _require(isinstance(version, str) and bool(version.strip()), invalid)
+        try:
+            reported_book = Path(path).resolve()
+        except OSError:
+            raise ValueError(invalid) from None
+        _require(reported_book == book_resolved, f"Unexpected EPUBCheck identity for {book}")
+
         severity_keys = {"FATAL": "nFatal", "ERROR": "nError", "WARNING": "nWarning"}
+        _require(all(type(checker.get(key)) is int and checker[key] >= 0 for key in severity_keys.values()), invalid)
         groups: Counter = Counter()
         counts: Counter = Counter()
-        for entry in data["messages"]:
+        for entry in messages:
+            _require(isinstance(entry, dict) and isinstance(entry.get("severity"), str), invalid)
             severity = entry["severity"].upper()
-            if severity in severity_keys:
-                groups[severity] += 1
-                _require(entry.get("additionalLocations", 0) == 0, f"Truncated EPUBCheck report: {report}")
-                for loc in entry.get("locations") or [{}]:
-                    path = loc.get("path")
-                    if path is not None:
-                        decoded = unquote(path)
-                        if decoded in container_paths or (
-                            decoded.startswith("./") and posixpath.normpath(decoded) == relative_book
-                        ):
-                            path = "<container>"
-                    counts[(severity, entry["ID"], entry["message"], path, loc.get("context"))] += 1
+            _require(severity in severity_keys or severity in {"INFO", "USAGE", "SUPPRESSED"}, invalid)
+            if severity not in severity_keys:
+                continue
+            message_id, message = entry.get("ID"), entry.get("message")
+            locations, additional = entry.get("locations"), entry.get("additionalLocations", 0)
+            _require(isinstance(message_id, str) and isinstance(message, str) and isinstance(locations, list), invalid)
+            _require(type(additional) is int and additional >= 0, invalid)
+            _require(additional == 0, f"Truncated EPUBCheck report for {book}")
+            groups[severity] += 1
+            for loc in locations or [{}]:
+                _require(isinstance(loc, dict), invalid)
+                path, context = loc.get("path"), loc.get("context")
+                _require(all(value is None or isinstance(value, str) for value in (path, context)), invalid)
+                if path is not None:
+                    decoded = unquote(path)
+                    if decoded in container_paths or (
+                        decoded.startswith("./") and posixpath.normpath(decoded) == relative_book
+                    ):
+                        path = "<container>"
+                counts[(severity, message_id, message, path, context)] += 1
         _require(
-            all(groups[s] == checker[k] for s, k in severity_keys.items()),
-            f"Incomplete EPUBCheck report: {report}",
+            all(groups[s] == checker[k] for s, k in severity_keys.items()), f"Incomplete EPUBCheck report for {book}"
         )
         failed = bool(groups["FATAL"] or groups["ERROR"])
         _require(proc.returncode == int(failed), "Unexpected EPUBCheck exit status")
         os.link(fresh, report)
-    return Diagnostics(checker["checkerVersion"], failed, counts)
+    return Diagnostics(version, failed, counts)
 
 
 def assert_no_new_diagnostics(before: Diagnostics, after: Diagnostics) -> None:

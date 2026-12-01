@@ -2,23 +2,23 @@
 name: bookrefine
 description: Inspect, edit, convert, and validate EPUBs on macOS. Use for metadata and cover changes, XHTML and navigation repairs, migration to the latest EPUB Recommendation, Apple Books compatibility checks, or read-only WeChat Reading queries.
 license: MIT
-compatibility: macOS with Python and uv Latest. EPUB conformance requires EPUBCheck and Java.
+compatibility: macOS with Python and uv Latest. EPUB conformance requires EPUBCheck and Java. Agent JSON queries use jq.
 metadata:
-  version: "1.6.2"
+  version: "1.6.3"
 ---
 
 # BookRefine
 
 ## Runtime
 
-Use CPython, uv, Java, and EPUBCheck `Latest`. Get explicit user approval before installing or upgrading system tools, including managed Python, uv, Java, and EPUBCheck. Reuse the prepared `.venv` for ordinary book tasks. Check for updates during explicit setup or maintenance. When preparing an approved environment, run:
+Use CPython, uv, Java, EPUBCheck, and jq `Latest`. Use only stable dependencies. Get explicit user approval before installing or upgrading system tools, including managed Python, uv, Java, EPUBCheck, and jq. Reuse the prepared `.venv` for ordinary book tasks. Check for updates during explicit setup or maintenance. When preparing an approved environment, run:
 
 ```sh
 uv python install cpython --upgrade --no-bin
 uv sync --project /abs/path/to/bookrefine --python "$(uv python find --no-project --managed-python cpython)" --upgrade
 ```
 
-Run Python or `ebook-convert` directly from `/abs/path/to/bookrefine/.venv/bin/`. This reuses installed packages without contacting package indexes or resolving tools. Import `epub_safe` from the skill’s `scripts/` directory.
+Run Python or `ebook-convert` directly from `/abs/path/to/bookrefine/.venv/bin/`. This reuses installed packages without contacting package indexes or resolving tools. Import `epub_safe` from the skill’s `scripts/` directory. Use jq to select only the JSON fields needed for the task. Keep Python’s `json` module for program internals.
 
 ## EPUB workflow
 

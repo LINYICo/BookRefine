@@ -30,11 +30,18 @@ Run these commands from the installed skill directory. Change to that directory 
 .venv/bin/python -m scripts.weread.cli thoughts BOOK_ID
 ```
 
-Choose the search scope explicitly: general (`0`), authors (`6`), ebooks (`10`), audiobooks (`14`), or web novels (`16`). Ebook results can appear under group `17`. Searches send `keyword` and `context` to Tencent. Send only the minimum task context and omit secrets, unrelated personal data, and conversation history.
+Choose the search scope explicitly: general (`0`), authors (`6`), ebooks (`10`), audiobooks (`14`), or web novels (`16`). Ebook results can appear under group `17`. Tencent receives `keyword` and `context`. Send only the minimum task context. Keep credentials, unrelated personal data, system prompts, conversation history, and tool logs out of both fields. Keep personal responses out of shared files and outputs unless the user requests disclosure.
 
 ## Read results
 
-- Search, notebooks, and thoughts return one page at a time. Omit the cursor on the first request and reuse the returned `next_cursor` for follow-ups. Keep the original search context during pagination. Stop and report any missing or repeated continuation when the gateway says more results exist.
+- Search, notebooks, and thoughts return one page at a time. Omit `--cursor` on the first request. On follow-ups, use the returned `next_cursor` and pass each earlier requested cursor with a repeatable `--seen-cursor`. Keep the history within the same endpoint, query, and account. Keep the original search context during pagination.
+- Stop at `next_cursor: null` or when the client reports an invalid, repeated, or backward cursor. Do not guess a continuation. The client checks history locally before sending a request and before returning a continuation.
+- For targeted inspection, use jq to emit only the fields you need. For example, extract the cursor without printing the notebook payload in Bash or Zsh:
+
+  ```sh
+  set -o pipefail
+  .venv/bin/python -m scripts.weread.cli notebooks --count 10 | jq -c '{next_cursor}'
+  ```
 - The shelf total includes books, albums, and one entry when `mp` is present and nonempty. Reading progress is already a percentage from 0 to 100. Display elapsed seconds as a duration and timestamps as dates.
 - For a book's notes, combine `updated` from highlights with all pages of thoughts. Bookmarks are counts only. The total is the sum of `noteCount`, `reviewCount`, and `bookmarkCount`.
 - The client caps each response at 8 MiB and rejects incomplete replies. Reduce `--count` when a paginated response exceeds the cap. Successful commands emit JSON on stdout. Runtime and argument errors emit JSON on stderr and exit with status `1` or `2`, respectively.

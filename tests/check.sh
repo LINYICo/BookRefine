@@ -79,6 +79,7 @@ awk -v heading="## $version - " '
   uv --version
   "$ruff" --version
   shuck --version
+  jq --version
   java -version 2>&1
   epubcheck --version
   uv pip freeze --python "$python"

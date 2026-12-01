@@ -231,6 +231,28 @@ class GatewayTests(unittest.TestCase):
         with self.assertRaises(auth.WeReadError):
             self.api.notebooks()
 
+    def test_pagination_history_stays_local_and_rejects_loops(self):
+        for history in ([True], [-1], "123"):
+            with self.assertRaisesRegex(auth.WeReadError, "Cursor history"):
+                self.api.thoughts("123", cursor=8, seen_cursors=history)
+        with self.assertRaisesRegex(auth.WeReadError, "already appears"):
+            self.api.thoughts("123", cursor=8, seen_cursors=[8])
+        self.factory.assert_not_called()
+
+        self.reply({"hasMore": 1, "reviews": [], "synckey": 3})
+        with self.assertRaisesRegex(auth.WeReadError, "Repeated gateway"):
+            self.api.thoughts("123", cursor=8, seen_cursors=[3, 5])
+        self.check_request("/review/list/mine", bookid="123", synckey=8)
+
+        self.reply({"hasMore": 1, "reviews": [], "synckey": 9})
+        self.enterContext(patch.dict(os.environ, {"WEREAD_API_KEY": KEY}))
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(
+                cli.main(["thoughts", "123", "--cursor", "8", "--seen-cursor", "3", "--seen-cursor", "5"]), 0
+            )
+        self.assertEqual(json.loads(out.getvalue())["next_cursor"], 9)
+        self.check_request("/review/list/mine", bookid="123", synckey=8)
+
     def test_verify_requires_official_notebook_fields(self):
         self.enterContext(patch.dict(os.environ, {"WEREAD_API_KEY": KEY}))
         for changes in [{"books": None}, {"totalBookCount": False}, {"totalNoteCount": -1}, {"totalNoteCount": None}]:

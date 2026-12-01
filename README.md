@@ -17,6 +17,7 @@ BookRefine is a macOS Agent Skill for inspecting, editing, converting, and valid
 | EPUB processing | lxml, Beautiful Soup, epublib, ebook-convert | XML and XHTML editing, EPUB structure, and format conversion |
 | EPUB validation | W3C EPUB Recommendation, EPUBCheck, Java | Conformance checks |
 | WeChat Reading | HTTPS gateway, keyring | Read-only queries and macOS Keychain access |
+| Agent JSON analysis | jq | Filter gateway responses and EPUBCheck diagnostics |
 | Development | unittest, Ruff, Shuck, GitHub Actions | Regression tests, linting, and release verification |
 
 ## Architecture
@@ -53,7 +54,7 @@ flowchart TB
 
 ## Requirements
 
-BookRefine supports macOS and CPython `Latest`. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) `Latest` to manage the interpreter and dependencies. For EPUB conformance checks, install [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) and [Java](https://adoptium.net/) `Latest` and make both commands available on `PATH`.
+BookRefine supports macOS and CPython `Latest`. Install [uv](https://docs.astral.sh/uv/getting-started/installation/) `Latest` to manage the interpreter and dependencies. For EPUB conformance checks, install [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) and [Java](https://adoptium.net/) `Latest` and make both commands available on `PATH`. Use [jq](https://jqlang.org/manual/) `Latest` for Agent JSON queries and reuse your Homebrew installation when available.
 
 ## Installation
 
@@ -65,6 +66,7 @@ BookRefine supports macOS and CPython `Latest`. Install [uv](https://docs.astral
    uv python install cpython --upgrade --no-bin
    uv sync --python "$(uv python find --no-project --managed-python cpython)" --upgrade
    epubcheck --version
+   jq --version
    ```
 
 ## Usage
@@ -81,7 +83,7 @@ Start with the [skill workflow](bookrefine/SKILL.md). Use the guides for [metada
 
 ## Development
 
-Install [Shuck](https://github.com/ewhauser/shuck/releases/latest) `Latest` alongside the runtime tools. The check resolves compatible stable dependencies and Ruff. Run the same checks as CI from the repository root:
+Install [Shuck](https://github.com/ewhauser/shuck/releases/latest) `Latest` alongside the runtime tools. Setup and CI resolve stable releases of compatible dependencies and Ruff. uv excludes prerelease dependencies. Run the same checks as CI from the repository root:
 
 ```sh
 sh tests/check.sh

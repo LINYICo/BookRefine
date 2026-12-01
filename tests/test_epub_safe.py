@@ -1,5 +1,6 @@
 """Unit and regression tests for BookRefine's deterministic safety helpers (epub_safe.py)."""
 
+import json
 import os
 import subprocess
 import sys
@@ -185,12 +186,51 @@ class EpubSafeSecurityTests(unittest.TestCase):
             self.assertFalse(report.exists())
             self.assertEqual(report.with_suffix(".log").read_bytes(), b"EPUBCheck started")
 
+    def test_epubcheck_rejects_oversized_and_malformed_reports(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source.epub"
+            make_bilingual_epub3(source)
+            checker = {
+                "path": str(source.resolve()),
+                "checkerVersion": "5.4.0",
+                "nFatal": 0,
+                "nError": 0,
+                "nWarning": 1,
+            }
+            message = {"severity": "WARNING", "ID": "TEST", "message": "Diagnostic", "locations": []}
+            cases = [
+                (b" " * 513, "size limit"),
+                (b"[" * 500, "Invalid EPUBCheck JSON"),
+                ([], "structure"),
+                ({"checker": checker | {"nFatal": False}, "messages": [message]}, "structure"),
+                ({"checker": checker, "messages": [message | {"locations": [{"context": []}]}]}, "structure"),
+                ({"checker": checker, "messages": [message | {"severity": "UNKNOWN"}]}, "structure"),
+                ({"checker": checker, "messages": [message | {"additionalLocations": 1}]}, "Truncated"),
+                ({"checker": checker, "messages": []}, "Incomplete"),
+            ]
+            for index, (payload, diagnostic) in enumerate(cases):
+                with self.subTest(diagnostic=diagnostic, index=index):
+                    report = root / f"check-{index}.json"
+                    payload_bytes = payload if isinstance(payload, bytes) else json.dumps(payload).encode()
+
+                    def validate(command, *, stdout, stderr, timeout, content=payload_bytes):
+                        Path(command[-2]).write_bytes(content)
+                        return subprocess.CompletedProcess(command, 0)
+
+                    with (
+                        patch.object(epub_safe, "LIMIT_REPORT", 512),
+                        patch.object(epub_safe.subprocess, "run", side_effect=validate),
+                        self.assertRaisesRegex(ValueError, diagnostic),
+                    ):
+                        epub_safe.run_epubcheck(source, report)
+                    self.assertFalse(report.exists())
+
 
 class EpubSafeVerificationTests(unittest.TestCase):
     def test_image_dimensions_probe(self):
         self.assertEqual(epub_safe.image_dimensions(make_valid_png(24, 36)), (24, 36))
         self.assertIsNone(epub_safe.image_dimensions(make_valid_png(24, 36)[:-12]))  # truncated
-        self.assertGreater(3000 * 2000, epub_safe.APPLE_MAX_IMAGE_PIXELS)
 
     def test_unresolved_spine_reference_fails_fidelity_check(self):
         with TemporaryDirectory() as tmp:

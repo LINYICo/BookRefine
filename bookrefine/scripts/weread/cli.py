@@ -30,6 +30,7 @@ def main(argv=None):
     for cmd in (search, thoughts, commands.add_parser("notebooks")):
         cmd.add_argument("--count", type=int)
         cmd.add_argument("--cursor", type=int)
+        cmd.add_argument("--seen-cursor", dest="seen_cursors", type=int, action="append", default=[])
     params = vars(parser.parse_args(argv))
     command = params.pop("command")
     try:
