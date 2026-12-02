@@ -1,4 +1,5 @@
 import AppKit
+import CoreML
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
@@ -62,6 +63,15 @@ func inspectRaster(_ file: URL, mime: String, qr: Bool) throws -> [String: Any] 
             guard let decoded = bitmap.makeImage() else { return invalid("invalid_image") }
             let request = VNDetectBarcodesRequest()
             request.symbologies = [.qr]
+            for (stage, devices) in try request.supportedComputeStageDevices {
+                let cpu = devices.first { device in
+                    if case .cpu = device { return true }
+                    return false
+                }
+                if let cpu {
+                    request.setComputeDevice(cpu, for: stage)
+                }
+            }
             try VNImageRequestHandler(cgImage: decoded).perform([request])
             let results = request.results ?? []
             qrCount += results.count
@@ -257,13 +267,13 @@ func inspectLayout(root: URL, types: [String: String], members: [String]) throws
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count >= 3, ["layout", "raster", "qr"].contains(args[0]) else { exit(2) }
+guard args.count >= 4, ["layout", "raster", "qr"].contains(args[0]) else { exit(2) }
 let directory = URL(fileURLWithPath: args[1], isDirectory: true).standardizedFileURL
 do {
     let types = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(fileURLWithPath: args[2])))
     let result: [[String: Any]]
     if args[0] == "layout" {
-        result = try inspectLayout(root: directory, types: types, members: Array(args.dropFirst(3)))
+        result = try inspectLayout(root: directory, types: types, members: Array(args.dropFirst(4)))
     } else {
         result = types.keys.sorted().map { member in
             let target = directory.appendingPathComponent(member).standardizedFileURL
@@ -274,7 +284,8 @@ do {
             return report.merging(["member": member]) { value, _ in value }
         }
     }
-    FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]))
+    let report = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
+    try report.write(to: URL(fileURLWithPath: args[3]), options: .atomic)
 } catch {
     FileHandle.standardError.write(Data("Native EPUB check failed\n".utf8))
     exit(1)

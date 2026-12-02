@@ -10,7 +10,14 @@ from epub_fixtures import make_bilingual_epub3, make_multichapter_epub2, make_va
 
 import epub_safe
 from bookrefine.scripts.epub_migrate import migrate_epub2
-from bookrefine.scripts.epub_review import check_layout, cover_plan, metadata_review, replace_cover, review_ads
+from bookrefine.scripts.epub_review import (
+    check_layout,
+    cover_plan,
+    metadata_review,
+    replace_cover,
+    review_ads,
+    run_native,
+)
 from bookrefine.scripts.epub_workflow import main
 
 ISBN = "9787544365000"
@@ -243,3 +250,13 @@ def test_layout_reports_fixed_page_and_pixel_limit(tmp_path):
     assert result["checks"] == []
     assert result["skipped_fixed_layout"] == ["OPS/ch1.xhtml"]
     assert result["oversize_images"] == ["OPS/cover.png"]
+
+
+def test_native_report_does_not_use_framework_stdout(tmp_path, monkeypatch):
+    def noisy_framework(argv, **options):
+        assert options["stdout"] == subprocess.DEVNULL
+        assert options["stderr"] == subprocess.DEVNULL
+        Path(argv[6]).write_text('[{"member":"qr.png","status":"ok"}]')
+
+    monkeypatch.setattr(subprocess, "run", noisy_framework)
+    assert run_native("qr", tmp_path, {"qr.png": "image/png"}) == [{"member": "qr.png", "status": "ok"}]

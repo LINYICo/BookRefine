@@ -12,7 +12,7 @@
 ### Fixes
 
 - Verify the target EPUB edition before replacing its cover. Use `--copyright-member` when the package lacks an edition ISBN.
-- Decode and bound raster images before cover selection, layout preview, or QR detection. Report incomplete and fixed-layout checks explicitly.
+- Decode and bound raster images before cover selection, layout preview, or QR detection. Report incomplete and fixed-layout checks explicitly, and keep framework diagnostics out of structured results.
 - Preserve original stylesheets during EPUB 2 migration and report stylesheet defects for targeted repair.
 
 ## 1.7.6 - 2026-12-02

@@ -358,20 +358,28 @@ def run_native(mode: str, stage: Path, types: dict[str, str], *members: str) -> 
     script = Path(__file__).with_name("epub_preview.swift")
     with TemporaryDirectory(prefix="bookrefine-native-") as folder:
         manifest = Path(folder) / "types.json"
+        report = Path(folder) / "result.json"
         manifest.write_text(json.dumps(types), encoding="utf-8")
         try:
-            result = subprocess.run(
-                ["/usr/bin/xcrun", "swift", str(script), mode, str(stage), str(manifest), *members],
+            subprocess.run(
+                ["/usr/bin/xcrun", "swift", str(script), mode, str(stage), str(manifest), str(report), *members],
                 check=True,
-                text=True,
-                capture_output=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
                 timeout=240,
             )
-        except (OSError, subprocess.SubprocessError) as error:
+            with report.open("rb") as result:
+                data = result.read(MAX_CANDIDATE_SIZE + 1)
+            if len(data) > MAX_CANDIDATE_SIZE:
+                raise ValueError("Native EPUB report exceeds the size limit")
+            records = json.loads(data)
+            if not isinstance(records, list) or any(not isinstance(record, dict) for record in records):
+                raise ValueError("Native EPUB report must contain an array of result objects")
+            return records
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
             raise ValueError(
                 "Native checks did not complete. Verify the macOS Swift toolchain and input files."
             ) from error
-    return json.loads(result.stdout)
 
 
 def decoded_cover(data: bytes, mime: str, dims: tuple[int, int]) -> bool:
