@@ -9,7 +9,7 @@
 ## EPUBCheck
 
 - Use the latest stable EPUBCheck. Skip checks for routine inspection and no-op edits unless requested. For a changed EPUB, validate the source and candidate with the same EPUBCheck version and fresh report paths. Reuse an existing source report only when the source bytes and validator version match.
-- Use `assert_no_new_diagnostics()` to reject new fatal errors, errors, warnings, and extra occurrences. Explain confirmed validator defects separately from unresolved publication errors. Obtain acceptance for residual findings in targeted delivery.
+- Use `assert_no_new_diagnostics(before, after)` to reject new fatal errors, errors, warnings, and extra occurrences. Explain confirmed validator defects separately from unresolved publication errors. Obtain acceptance for residual findings in targeted delivery.
 - Require a complete run with **zero fatal errors, zero errors, and zero warnings** for full conformance claims or delivery of a new EPUB without an EPUB baseline. If the run fails or is incomplete, report the findings and withhold the candidate.
 - Keep the raw report. A missing, malformed, or oversized report is incomplete. Use jq to retain the diagnostic ID, severity, message, and all locations.
 
@@ -19,9 +19,7 @@ jq -c '.messages[] | select(.severity | IN("FATAL", "ERROR", "WARNING")) | {ID, 
 
 ## Three-stage verification
 
-1. Compare the source and migrated baseline for text, spine order, metadata, assets, and navigation. Verify intended repairs.
-2. Compare the baseline and edited candidate for the exact authorized member changes, including the OPF timestamp.
-3. For an EPUB that needs no migration, compare the source and candidate directly.
+For migration, keep the source, migrated baseline, and edited candidate. Compare the source and baseline for text, spine order, metadata, assets, and navigation. Then compare the baseline and candidate for the exact authorized changes, including the OPF timestamp. For direct edits, compare the source and candidate.
 
 ## Apple Books
 
@@ -34,4 +32,4 @@ Check the cover, layout, navigation, links, and footnotes as applicable. Embedde
 - `replace_members()` rejects protected EPUBs, existing destinations, empty edits, and byte-identical replacements. It verifies source and output digests before publishing.
 - `compare_epubs()` checks member digests and can verify spine order and normalized XHTML spine text. Inspect skipped documents, markup, styles, and rendering separately.
 - `image_dimensions()` probes PNG, JPEG, and GIF headers.
-- `run_epubcheck()` caps both report and log at 16 MiB and cleans up the validator process group. It retains the bounded log after failure and publishes JSON only after verifying identity, structure, counts, and exit status.
+- `run_epubcheck()` caps both report and log at 16 MiB and cleans up the validator process group. It retains the bounded log after failure and writes the requested JSON only after verifying identity, structure, counts, and exit status.

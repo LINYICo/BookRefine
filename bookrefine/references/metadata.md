@@ -8,7 +8,7 @@ For an actual EPUB 3 change, update one unrefined `dcterms:modified` value in UT
 
 ## Inspect metadata
 
-Start untrusted metadata inspection with `check_zip()`, `package_paths()`, and the bounded XML helpers in [validation](validation.md#safety-helpers). Use epublib on a checked working copy under the [editing safety rules](editing.md#parser-safety).
+Inspect untrusted metadata with `check_zip()`, `package_paths()`, and the [bounded XML helpers](validation.md#safety-helpers). The following epublib example assumes a checked working copy and the [parser safeguards](editing.md#parser-safety).
 
 ```python
 from epublib import EPUB
@@ -21,7 +21,7 @@ Use `book.write()` for structural work when reserializing the container is accep
 
 ## Edit a title
 
-Use the example for a single EPUB 3 package with at most one title. For multiple titles, use verified OPF refinements to identify the intended title and confirm the target with the user before editing. For a substantive EPUB 2 edit, [migrate first](editing.md#migrate-epub-2). Pass an unused staged path as `out` and follow the [delivery checks](validation.md#candidate-files-and-delivery).
+Use the example for a single EPUB 3 package with at most one title. For multiple titles, use verified OPF refinements to identify the intended title and confirm the target with the user before editing. For a substantive EPUB 2 edit, [migrate first](editing.md#migrate-epub-2). Pass an unused staged path as `out`. The function returns `False` if the title already matches or `True` after a verified member edit. Apply the [delivery checks](validation.md#candidate-files-and-delivery) to the staged result.
 
 ```python
 import sys

@@ -1,5 +1,17 @@
 # Releases
 
+## 1.7.3 - 2026-12-02
+
+### Documentation
+
+- Explain which tools Homebrew and uv manage, when a JDK is needed, and how to install the skill on a supported macOS runtime.
+- Document targeted tests, snapshot acceptance, and the release workflow.
+
+### Verification
+
+- Compare direct dependencies with stable PyPI releases in scheduled CI and show uv diagnostics for version gaps.
+- Pass the snapshot ZIP explicitly to pytest release acceptance. Exercise scratch cleanup and artifact handling after a failed check.
+
 ## 1.7.2 - 2026-12-02
 
 ### Development

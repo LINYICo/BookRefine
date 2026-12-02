@@ -6,14 +6,14 @@ Use lxml for targeted XML edits, Beautiful Soup with the lxml XML parser for XHT
 
 Check the archive and read untrusted XML through `read_xml_member()` and `parse_xml()`. These helpers bound XML size and disable DTD loading, entity resolution, network access, and recovery. Stop an edit if it depends on an unresolved entity.
 
-Use Beautiful Soup for markup that has passed those checks. Its lxml builder uses recovery, and epublib selects that builder internally for XML resources without exposing per-parser settings on `EPUB()`. For untrusted publications, use epublib only on a checked working copy in a process with restricted file and network access. Keep untrusted markup out of downstream parsers if those safeguards are unavailable. [lxml parser options](https://lxml.de/parsing.html#parser-options) · [Beautiful Soup parser guide](https://www.crummy.com/software/BeautifulSoup/bs4/doc/#installing-a-parser) · [epublib source](https://gitlab.com/joaoseckler/epublib)
+Use Beautiful Soup for markup that has passed those checks. Its lxml builder uses recovery, and epublib selects that builder internally for XML resources without exposing per-parser settings on `EPUB()`. For untrusted publications, use epublib only on a checked working copy in a process with restricted file and network access. Keep untrusted markup out of downstream parsers if those safeguards are unavailable. [lxml parser options](https://lxml.de/parsing.html#parser-options) · [epublib source](https://gitlab.com/joaoseckler/epublib)
 
 ## Targeted edits
 
 - Inspect the container and protection entries. Compare requested values, markup, or assets with the source before serializing. Stop unchanged routine edits before migration, validation, or packaging.
 - Modify only authorized members and the [EPUB 3 modification timestamp](metadata.md#verify-metadata). Preserve identifiers, rights, language attributes, reading order, links, notes, and unrelated assets.
 - If a requested edit removes a page, update the manifest, spine, navigation, and inbound links. Keep images and fonts that retained content references.
-- Use the [candidate verification rules](validation.md) before delivery.
+- Apply the [delivery checks](validation.md#candidate-files-and-delivery).
 
 ## Conformance repairs
 
@@ -21,7 +21,7 @@ Run a baseline check before repair, optimization, or migration. Use diagnostic l
 
 Repair dangling OPF `refines` references by choosing the verified target for the same entity or restoring verified missing metadata. Preserve the current edition's attribution and publication details.
 
-Keep valid `aria-label` and `aria-labelledby` attributes on EPUB navigation. Retain the raw report and explain confirmed validator defects. A temporary workaround requires explicit user approval and evidence that names, roles, content, and navigation remain usable. Preserve the original. [ARIA in HTML](https://www.w3.org/TR/html-aria/#el-nav) · [EPUBCheck #1726](https://github.com/w3c/epubcheck/issues/1726) · [Duplicate #1729](https://github.com/w3c/epubcheck/issues/1729)
+Keep valid `aria-label` and `aria-labelledby` attributes on EPUB navigation. Retain the raw report and explain confirmed validator defects. A temporary workaround requires explicit user approval and evidence that names, roles, content, and navigation remain usable. [ARIA in HTML](https://www.w3.org/TR/html-aria/#el-nav) · [EPUBCheck #1726](https://github.com/w3c/epubcheck/issues/1726)
 
 ## Migrate EPUB 2
 

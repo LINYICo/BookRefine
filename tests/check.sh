@@ -89,11 +89,15 @@ awk -v heading="## $version - " '
   "$shuck" --version
   jq --version
   java -version 2>&1
+  javac -version 2>&1
   epubcheck --version
   uv pip freeze --python "$python"
 } >release-environment.txt
 cat release-environment.txt
-"$python" -m pytest -c bookrefine/pyproject.toml tests -rP
+"$python" -m pytest -c bookrefine/pyproject.toml tests -rP --release-zip "$snapshot/BookRefine.zip"
+if [ "${BOOKREFINE_AUDIT_LATEST:-0}" = 1 ]; then
+  "$python" -I tests/check_latest.py
+fi
 
 shasum -a 256 BookRefine.zip >BookRefine.zip.sha256
 cp BookRefine.zip BookRefine.zip.sha256 release-environment.txt release-notes.md "$root/"

@@ -555,12 +555,10 @@ def test_format_conversion_with_ebook_convert_retains_chapters_images_and_text(t
     assert not diag.occurrences
 
 
-def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path):
-    official_zip = REPO_ROOT / "BookRefine.zip"
-    assert official_zip.is_file(), "Build BookRefine.zip with tests/check.sh before running tests."
+def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, release_zip):
 
     root = tmp_path
-    with ZipFile(official_zip) as zf:
+    with ZipFile(release_zip) as zf:
         files = [info for info in zf.infolist() if not info.is_dir()]
         names = {info.filename for info in files}
         required = {

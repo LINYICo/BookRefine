@@ -4,18 +4,19 @@ description: Inspect, edit, convert, and validate EPUBs on macOS. Use for metada
 license: MIT
 compatibility: macOS with Python and uv. EPUB validation requires EPUBCheck and Java. Use jq for JSON reports.
 metadata:
-  version: "1.7.2"
+  version: "1.7.3"
 ---
 
 # BookRefine
 
 ## Runtime
 
-Use the latest stable tools and dependencies (`Latest`). Get explicit user approval before installing or upgrading system tools, including managed Python. From the installed skill directory, prepare or update the environment during approved setup or maintenance.
+From the installed skill directory, use the latest stable CPython within the range in `pyproject.toml`. Get explicit user approval before installing or upgrading system tools or managed Python.
 
 ```sh
-uv python install cpython --upgrade --no-bin
-uv sync --python "$(uv python find --no-project --managed-python cpython)" --no-dev --upgrade
+python_range='>=3.15.2,<3.16'
+uv python install "$python_range" --upgrade --no-bin
+uv sync --python "$(uv python find --managed-python --system "$python_range")" --no-dev --upgrade
 epubcheck --version
 jq --version
 ```

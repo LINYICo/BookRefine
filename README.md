@@ -1,49 +1,67 @@
 # BookRefine
 
-BookRefine is a macOS agent skill for inspecting, editing, converting, and validating EPUBs and querying WeChat Reading. It supports targeted metadata, cover, XHTML, navigation, and footnote edits, EPUB 2 migration, and read-only queries for books, shelves, progress, highlights, and notes.
+BookRefine is a macOS agent skill for inspecting, editing, converting, and validating EPUBs. It also queries WeChat Reading through its read-only gateway.
 
 ## Requirements
 
-**Latest** means the latest stable release. Use uv-managed CPython within the compatibility range in [pyproject.toml](bookrefine/pyproject.toml).
+| Category | Tools and dependencies | Managed by | Version |
+| --- | --- | --- | --- |
+| System tools | uv, EPUBCheck, jq | Homebrew (recommended) | Latest |
+| Runtime environment | Python (CPython) | uv | Latest |
+| Project dependencies | epublib, beautifulsoup4, lxml, ebook-convert, keyring | uv | Latest |
+| Development dependencies | Ruff, ty, pytest, shuck-cli, types-lxml | uv | Latest |
 
-| Scope | Dependencies | Version |
-| --- | --- | --- |
-| Python runtime | epublib, beautifulsoup4, lxml, ebook-convert, keyring | Latest |
-| System tools | uv, EPUBCheck, Java, jq | Latest |
-| Development | Ruff, ty, pytest, shuck-cli, types-lxml | Latest |
+Install the system tools with Homebrew.
 
-Install uv, EPUBCheck, Java, and jq separately. EPUBCheck needs Java, and the test suite also needs `javac`. WeChat Reading queries require an API key. [EPUBCheck releases](https://github.com/w3c/epubcheck/releases/latest) · [uv installation](https://docs.astral.sh/uv/getting-started/installation/)
+```sh
+brew install uv epubcheck jq
+```
+
+The [Homebrew EPUBCheck formula](https://formulae.brew.sh/formula/epubcheck) supplies OpenJDK. For a manual [EPUBCheck installation](https://github.com/w3c/epubcheck/releases/latest), provide a compatible Java runtime.
+
+The skill runs on macOS using runtime builds available for the Mac's architecture. Apple Silicon (arm64) is the tested release target. The full development workflow requires Apple Silicon because the [Shuck PyPI distribution](https://pypi.org/project/shuck-cli/) currently provides only an arm64 wheel for macOS.
+
+**Latest** means the newest stable release. An installed skill uses the newest stable CPython allowed by its [`requires-python` range](bookrefine/pyproject.toml). Full checks require the latest stable CPython reported by python.org. When a new Python version falls outside the range, verify compatibility, update the code and range as needed, and pass the full checks before publishing. Scheduled CI also compares every direct Python dependency with its latest stable PyPI release and reports version gaps with uv's resolution diagnostics where applicable. GitHub Actions remain pinned to commit SHAs.
 
 ## Install and use
 
 1. Download and extract [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip).
-2. Copy the extracted `bookrefine/` directory into your agent client's skill directory. For Codex, use `~/.agents/skills/`.
-3. Follow the [runtime setup](bookrefine/SKILL.md#runtime) from the installed directory. Routine tasks use that prepared environment.
+2. Copy the extracted `bookrefine/` folder into your agent client's skill directory. For Codex, use `~/.agents/skills/`.
+3. Follow the [runtime setup](bookrefine/SKILL.md#runtime) from the installed directory.
 
-Ask `$bookrefine` to repair navigation, convert a book, or explain EPUBCheck results. See the [task guides](bookrefine/SKILL.md#task-guides) and [WeChat Reading setup](bookrefine/references/weread.md#configure-credentials).
+Ask `$bookrefine` to replace a cover, repair navigation, convert a book, or explain EPUBCheck results. For read-only queries, follow the [WeChat Reading credential setup](bookrefine/references/weread.md#configure-credentials).
 
 ## Development
 
-Run the same checks as CI from the repository root on Apple Silicon macOS. The [Shuck PyPI distribution](https://pypi.org/project/shuck-cli/) currently provides an Apple Silicon macOS wheel.
+Use a full JDK with `java` and `javac` on `PATH`. For Homebrew OpenJDK, add its `bin` directory to `PATH`. GitHub Actions provisions its JDK with `setup-java`.
+
+```sh
+export PATH="$(brew --prefix openjdk)/bin:$PATH"
+javac -version
+```
+
+From the repository root, prepare the uv-managed development environment and run a targeted regression test.
+
+```sh
+uv python install cpython --upgrade --no-bin
+uv sync --project bookrefine --python "$(uv python find --no-project --managed-python cpython)" --group dev --upgrade
+bookrefine/.venv/bin/python -m pytest -c bookrefine/pyproject.toml tests/test_epub_safe.py
+```
+
+Use `tests` in place of the module path to run the regression suite. The release ZIP test runs when pytest receives an explicit `--release-zip` path. Keep real books and private reports under `tests/Testfile/`.
+
+Run full acceptance against the current commit or the staged Git snapshot.
 
 ```sh
 sh tests/check.sh
+sh tests/check.sh "$(git write-tree)"
 ```
 
-The check script resolves one Git snapshot, prepares its dev environment with `uv sync --group dev --upgrade`, runs Ruff, ty, Shuck and pytest, then validates and smoke-tests the actual ZIP in a clean runtime-only environment. It records installed versions and emits the ZIP, checksum and release notes after all checks pass. To check staged changes, use `sh tests/check.sh "$(git write-tree)"`. Keep real books and private reports under `tests/Testfile/`.
-
-For targeted development in the working tree, prepare its virtual environment and collect tests with the project interpreter.
-
-```sh
-uv sync --project bookrefine --python "$(uv python find --no-project --managed-python cpython)" --group dev --upgrade
-bookrefine/.venv/bin/python -m pytest -c bookrefine/pyproject.toml tests --collect-only
-```
-
-Check whether Homebrew Ruff or Shuck is installed and used by other projects. After validating the migration, the maintainer can remove unused installations with `brew uninstall ruff shuck`.
+The script prepares a fresh development environment for that snapshot, runs the lint, format, type, shell, and pytest checks, and exercises the ZIP in an independent runtime environment. After all checks pass it copies the ZIP, SHA-256 checksum, environment record, and release notes to the repository root. Set `BOOKREFINE_AUDIT_LATEST=1` to include the scheduled PyPI version audit locally.
 
 ## Release
 
-For an authorized release, update the version in `bookrefine/pyproject.toml`, `bookrefine/SKILL.md`, and [RELEASES.md](RELEASES.md), then push a `Release vX.Y.Z` commit to `main`. GitHub Actions publishes the verified `BookRefine.zip` from that commit after macOS checks pass.
+For an authorized release, update the version in `bookrefine/pyproject.toml`, `bookrefine/SKILL.md`, and [RELEASES.md](RELEASES.md). Push a `Release vX.Y.Z` commit to `main`. GitHub Actions runs full acceptance for that commit, verifies the resulting ZIP checksum, and publishes `BookRefine.zip`.
 
 ## License
 

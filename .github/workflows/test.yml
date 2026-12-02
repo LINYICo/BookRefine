@@ -50,6 +50,8 @@ jobs:
           chmod +x "$RUNNER_TEMP/epubcheck"
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Check, test and package the Git snapshot
+        env:
+          BOOKREFINE_AUDIT_LATEST: ${{ github.event_name == 'schedule' && '1' || '0' }}
         run: sh tests/check.sh "$GITHUB_SHA"
       - name: Confirm release version
         id: release
