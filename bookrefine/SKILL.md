@@ -4,19 +4,38 @@ description: Inspect, edit, convert, and validate EPUBs on macOS. Use for metada
 license: MIT
 compatibility: macOS with uv. EPUB validation requires EPUBCheck and Java. Use jq to inspect JSON reports.
 metadata:
-  version: "1.7.4"
+  version: "1.7.5"
 ---
 
 # BookRefine
 
 ## Runtime
 
-From the installed skill directory, use uv to select a managed CPython within the range in `pyproject.toml`. Get explicit user approval before installing or upgrading system tools or managed Python.
+Run these commands from the installed skill directory. Get explicit user approval before installing or upgrading system tools or managed Python. uv stores the skill's CPython in `.uv-python/`.
+
+### First installation
 
 ```sh
-UV_PYTHON_DOWNLOADS=automatic uv sync --managed-python --no-dev --upgrade
+UV_PYTHON_INSTALL_DIR="$PWD/.uv-python" UV_PYTHON_DOWNLOADS=automatic uv sync --managed-python --no-dev --upgrade
+.venv/bin/python -VV
 epubcheck --version
 jq --version
+```
+
+### Authorized maintenance
+
+Update CPython within the range in `pyproject.toml`, then sync the runtime with that interpreter. The install directory limits the update to the skill's Python store.
+
+```sh
+(
+  set -eu
+  export UV_PYTHON_INSTALL_DIR="$PWD/.uv-python"
+  python_range=$(.venv/bin/python -I -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["requires-python"])')
+  uv python install "cpython@$python_range" --upgrade --no-bin
+  interpreter=$(uv python find --system --managed-python "cpython@$python_range")
+  uv sync --managed-python --python "$interpreter" --no-dev --upgrade
+  .venv/bin/python -VV
+)
 ```
 
 For routine work, use Python and `ebook-convert` from `.venv/bin/`. Import `epub_safe` from the skill's `scripts/` directory.

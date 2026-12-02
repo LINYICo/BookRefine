@@ -9,6 +9,8 @@ permissions:
   contents: read
 jobs:
   test:
+    env:
+      RELEASE_BUILD: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v') && '1' || '0' }}
     outputs:
       release-tag: ${{ steps.release.outputs.tag }}
     runs-on: macos-latest
@@ -16,7 +18,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d
+      - uses: astral-sh/setup-uv@2a39bcff78b189a5800d31cfcf0205c7a3e8381e
         with:
           version: latest
           enable-cache: true
@@ -51,11 +53,11 @@ jobs:
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Check, test and package the Git snapshot
         env:
-          BOOKREFINE_AUDIT_LATEST: ${{ (github.event_name == 'schedule' || (github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v'))) && '1' || '0' }}
+          BOOKREFINE_AUDIT_LATEST: ${{ (github.event_name == 'schedule' || env.RELEASE_BUILD == '1') && '1' || '0' }}
         run: sh tests/check.sh "$GITHUB_SHA"
       - name: Confirm release version
         id: release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'Release v')
+        if: env.RELEASE_BUILD == '1'
         run: |
           version=$(sed -n 's/^Version: //p' release-environment.txt)
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]

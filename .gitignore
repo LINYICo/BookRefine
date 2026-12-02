@@ -3,6 +3,7 @@ __pycache__/
 .DS_Store
 *.epub
 .venv/
+.uv-python/
 .ruff_cache/
 .shuck_cache/
 uv.lock

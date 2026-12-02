@@ -23,6 +23,7 @@ git archive --format=zip --output="$snapshot/BookRefine.zip" "$source" LICENSE b
 cd "$snapshot"
 
 unset VIRTUAL_ENV UV_PYTHON UV_PROJECT_ENVIRONMENT
+export UV_PYTHON_INSTALL_DIR="$scratch/python"
 uv python install cpython --upgrade --no-bin
 interpreter=$(uv python find --no-project --managed-python cpython)
 ruff_target=$(
@@ -62,8 +63,8 @@ python=bookrefine/.venv/bin/python
 ty=bookrefine/.venv/bin/ty
 shuck=bookrefine/.venv/bin/shuck
 "$ty" check --project bookrefine --python "$snapshot/bookrefine/.venv" --error-on-warning bookrefine/scripts tests
-"$shuck" check .github/workflows tests/check.sh
-"$shuck" format --check --dialect posix --indent-style space --indent-width 2 tests/check.sh
+"$shuck" check --isolated .github/workflows tests/check.sh
+"$shuck" format --isolated --check --dialect posix --indent-style space --indent-width 2 tests/check.sh
 sh -n tests/check.sh
 
 version=$("$python" -I -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("bookrefine/pyproject.toml").read_text())["project"]["version"])')
@@ -101,6 +102,10 @@ cat release-environment.txt
 "$python" -m pytest -c bookrefine/pyproject.toml tests -rP --release-zip "$snapshot/BookRefine.zip"
 if [ "${BOOKREFINE_AUDIT_LATEST:-0}" = 1 ]; then
   "$python" -I tests/check_latest.py
+fi
+
+if [ "${BOOKREFINE_AUDIT_SECURITY:-0}" = 1 ]; then
+  uv audit --project bookrefine --locked --no-dev
 fi
 
 shasum -a 256 BookRefine.zip >BookRefine.zip.sha256

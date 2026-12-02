@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 1.7.5 - 2026-12-02
+
+### Improvements
+
+- Test the documented runtime setup and maintenance against the release archive.
+- Verify that the exact runtime package set resolves without development requirements and make uv's preview security audit available on demand.
+- Document dependency ownership and use one release condition for CI auditing and publishing.
+
+### Fixes
+
+- Update the skill's managed CPython within its compatibility range during authorized maintenance.
+
 ## 1.7.4 - 2026-12-02
 
 ### Improvements

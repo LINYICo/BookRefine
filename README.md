@@ -47,13 +47,20 @@ flowchart TB
 
 ## Requirements
 
+| Category | Dependencies | Managed by | Version |
+| --- | --- | --- | --- |
+| System tools | uv, EPUBCheck, jq | Homebrew | Latest |
+| Runtime environment | Python (CPython) | uv | Latest |
+| Runtime dependencies | epublib, beautifulsoup4, lxml, ebook-convert, keyring | uv | Latest |
+| Development dependencies | Ruff, ty, pytest, shuck-cli, types-lxml, packaging | uv | Latest |
+
 Install the system tools on macOS. The [Homebrew EPUBCheck formula](https://formulae.brew.sh/formula/epubcheck) supplies OpenJDK. For a manual [EPUBCheck installation](https://github.com/w3c/epubcheck/releases/latest), provide a compatible Java runtime.
 
 ```sh
 brew install uv epubcheck jq
 ```
 
-**Latest** means the newest stable release. Homebrew manages the system tools, and uv manages CPython and the Python dependencies. Installed skills use a managed CPython that satisfies [`requires-python`](bookrefine/pyproject.toml). Full checks verify the latest stable CPython reported by python.org, and scheduled and release CI compare the installed direct dependencies with the latest stable PyPI releases. When the newest Python is outside the supported range, verify compatibility and update the range before publishing.
+**Latest** means the newest stable release. The runtime setup and authorized maintenance use a skill-local managed CPython within [`requires-python`](bookrefine/pyproject.toml). Full checks verify the latest stable CPython reported by python.org, and scheduled and release CI compare the installed direct dependencies with the latest stable PyPI releases. uv resolves runtime and development requirements in the same project lock. Release checks also resolve the installed runtime set from the runtime requirements alone. When the newest Python is outside the supported range, verify compatibility and update the range before publishing.
 
 Release acceptance runs on Apple Silicon. The full development workflow requires Apple Silicon because the [Shuck PyPI distribution](https://pypi.org/project/shuck-cli/) provides an arm64 wheel for macOS. Runtime installation depends on compatible builds for the Mac's architecture.
 
@@ -79,8 +86,11 @@ javac -version
 From the repository root, prepare the development environment and run a targeted regression test.
 
 ```sh
-uv python install cpython --upgrade --no-bin
-uv sync --project bookrefine --python "$(uv python find --no-project --managed-python cpython)" --group dev --upgrade
+(
+  export UV_PYTHON_INSTALL_DIR="$PWD/bookrefine/.uv-python"
+  uv python install cpython --upgrade --no-bin
+  uv sync --project bookrefine --python "$(uv python find --no-project --managed-python cpython)" --group dev --upgrade
+)
 bookrefine/.venv/bin/python -m pytest -c bookrefine/pyproject.toml tests/test_epub_safe.py
 ```
 
@@ -93,7 +103,9 @@ sh tests/check.sh
 BOOKREFINE_AUDIT_LATEST=1 sh tests/check.sh "$(git write-tree)"
 ```
 
-Full acceptance checks the snapshot, builds its ZIP, and passes that archive to pytest for an independent runtime installation and smoke test. It writes the ZIP, checksum, environment record, and release notes to the repository root after the checks pass. Set `BOOKREFINE_AUDIT_LATEST=1` to include the PyPI audit locally.
+Full acceptance checks the snapshot, builds its ZIP, and passes that archive to pytest for an independent runtime installation and smoke test. It writes the ZIP, checksum, environment record, and release notes to the repository root after the checks pass. Set `BOOKREFINE_AUDIT_LATEST=1` to include the PyPI audit locally. It compares direct dependencies with upstream stable releases and uses uv to diagnose version differences.
+
+Set `BOOKREFINE_AUDIT_SECURITY=1` to opt in to uv's preview security audit for locked runtime dependencies.
 
 ## Release
 

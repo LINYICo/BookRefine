@@ -7,7 +7,6 @@ import re
 import stat
 import subprocess
 import sys
-import tomllib
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -555,6 +554,16 @@ def test_format_conversion_with_ebook_convert_retains_chapters_images_and_text(t
     assert not diag.occurrences
 
 
+def _runtime_requirements(requirements: str) -> dict[str, str]:
+    return {
+        canonicalize_name(requirement.name): str(requirement.specifier)
+        for line in requirements.splitlines()
+        if line.strip()
+        and (requirement := Requirement(line))
+        and (requirement.marker is None or requirement.marker.evaluate())
+    }
+
+
 def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, release_zip):
 
     root = tmp_path
@@ -591,28 +600,43 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
 
     skill_dir = extract_dir / "bookrefine"
     standalone_env = os.environ.copy()
-    standalone_env.pop("VIRTUAL_ENV", None)
-    standalone_env.pop("UV_PROJECT_ENVIRONMENT", None)
-    standalone_env.pop("UV_PYTHON", None)
+    for variable in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON", "UV_PYTHON_DOWNLOADS"):
+        standalone_env.pop(variable, None)
+    standalone_env["UV_PYTHON_INSTALL_DIR"] = str(skill_dir / ".uv-python")
+    guide = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+
+    assert not (skill_dir / ".venv").exists()
+    assert not (skill_dir / ".uv-python").exists()
+    setup = guide.split("### First installation", 1)[1].split("```sh\n", 1)[1].split("```", 1)[0]
+    subprocess.run(["sh", "-eu", "-c", setup], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
+    subprocess.run(["uv", "sync", "--locked", "--check"], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
+
     subprocess.run(
+        ["uv", "sync", "--locked", "--group", "dev"], cwd=skill_dir, env=standalone_env, check=True, timeout=180
+    )
+    maintenance = guide.split("### Authorized maintenance", 1)[1].split("```sh\n", 1)[1].split("```", 1)[0]
+    subprocess.run(["sh", "-eu", "-c", maintenance], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
+    subprocess.run(["uv", "sync", "--locked", "--check"], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
+
+    bin_dir = skill_dir / ".venv/bin"
+    runtime = subprocess.run(
         [
-            "uv",
-            "sync",
-            "--project",
-            str(skill_dir),
-            "--python",
-            str(Path(sys.executable).resolve()),
-            "--no-dev",
-            "--upgrade",
+            str(bin_dir / "python"),
+            "-I",
+            "-c",
+            "import json, platform, sys; print(json.dumps([platform.python_version(), sys.base_prefix]))",
         ],
-        cwd=extract_dir,
+        capture_output=True,
+        text=True,
+        cwd=skill_dir,
         env=standalone_env,
         check=True,
         timeout=180,
     )
+    runtime_version, runtime_prefix = json.loads(runtime.stdout)
+    assert runtime_version == ".".join(map(str, sys.version_info[:3]))
+    assert Path(runtime_prefix).resolve().is_relative_to((skill_dir / ".uv-python").resolve())
 
-    bin_dir = skill_dir / ".venv/bin"
-    subprocess.run(["uv", "sync", "--locked", "--check"], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
     resolved = subprocess.run(
         ["uv", "export", "--locked", "--no-dev", "--no-annotate", "--no-header", "--no-hashes"],
         capture_output=True,
@@ -622,13 +646,7 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
         check=True,
         timeout=180,
     ).stdout
-    expected = {
-        requirement.name: str(requirement.specifier)
-        for line in resolved.splitlines()
-        if line.strip()
-        and (requirement := Requirement(line))
-        and (requirement.marker is None or requirement.marker.evaluate())
-    }
+    expected = _runtime_requirements(resolved)
     installed = json.loads(
         subprocess.run(
             ["uv", "pip", "list", "--python", str(bin_dir / "python"), "--format", "json"],
@@ -641,10 +659,29 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
         ).stdout
     )
     assert {canonicalize_name(row["name"]): f"=={row['version']}" for row in installed} == expected
-    project = tomllib.loads((skill_dir / "pyproject.toml").read_text())
-    assert {row["name"] for row in installed}.isdisjoint(project["dependency-groups"]["dev"])
-    for command in ("ruff", "ty", "pytest", "shuck"):
-        assert not (bin_dir / command).exists()
+
+    runtime_only = subprocess.run(
+        [
+            "uv",
+            "pip",
+            "compile",
+            "pyproject.toml",
+            "--python",
+            str(bin_dir / "python"),
+            "--constraints",
+            "-",
+            "--no-header",
+            "--no-annotate",
+        ],
+        input="".join(f"{name}{pin}\n" for name, pin in expected.items()),
+        capture_output=True,
+        text=True,
+        cwd=skill_dir,
+        env=standalone_env,
+        check=True,
+        timeout=180,
+    ).stdout
+    assert _runtime_requirements(runtime_only) == expected
     print("Release ZIP files:\n" + "\n".join(sorted(names)))
     print(
         "Standalone runtime packages:\n" + "\n".join(f"{name}{version}" for name, version in sorted(expected.items()))
