@@ -1,6 +1,6 @@
 [project]
 name = "BookRefine"
-version = "1.7.1"
+version = "1.7.2"
 description = "macOS Agent Skill for EPUB inspection, editing, conversion, validation, and read-only WeChat Reading."
 requires-python = ">=3.15.2,<3.16"
 dependencies = [
@@ -12,7 +12,7 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["ruff"]
+dev = ["ruff", "ty", "pytest", "shuck-cli", "types-lxml"]
 
 [tool.uv]
 default-groups = []
@@ -31,5 +31,8 @@ select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
 [tool.ruff.lint.isort]
 known-first-party = ["epub_safe"]
 
-[tool.ruff.lint.per-file-ignores]
-"tests/*.py" = ["E402"]
+[tool.pytest.ini_options]
+pythonpath = ["..", "scripts", "../tests"]
+
+[tool.ty.environment]
+extra-paths = ["..", "scripts", "../tests"]

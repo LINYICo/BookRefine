@@ -17,9 +17,9 @@ from hashlib import file_digest, sha256
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import NamedTuple
+from typing import NamedTuple, cast
 from urllib.parse import unquote, urlsplit
-from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile
 
 from lxml import etree
 
@@ -191,7 +191,7 @@ def archive_hashes(archive: ZipFile) -> dict[str, str]:
         if info.is_dir():
             continue
         with archive.open(info) as handle:
-            result[info.filename] = file_digest(handle, "sha256").hexdigest()
+            result[info.filename] = file_digest(cast("ZipExtFile", handle), "sha256").hexdigest()
     return result
 
 
@@ -284,7 +284,8 @@ def _spine_and_docs(archive: ZipFile, names: set[str], *, read_text: bool) -> tu
                 if "nav" in item.get("properties", "").split():
                     nav_docs.add(member)
         spine = root.find(f"{{{OPF}}}spine")
-        _require(spine is not None, f"Missing spine in OPF package: {pkg}")
+        if spine is None:
+            raise ValueError(f"Missing spine in OPF package: {pkg}")
         itemrefs = spine.findall(f"{{{OPF}}}itemref")
         _require(bool(itemrefs), f"Empty spine in OPF package: {pkg}")
         seq = []
@@ -292,7 +293,8 @@ def _spine_and_docs(archive: ZipFile, names: set[str], *, read_text: bool) -> tu
             idref = ref.get("idref", "")
             _require(bool(idref) and idref in id_to_member, f"Unresolved spine idref: {idref!r}")
             member = id_to_member[idref]
-            _require(bool(member) and member in names, f"Missing spine resource: {member!r}")
+            if not member or member not in names:
+                raise ValueError(f"Missing spine resource: {member!r}")
             linear = ref.get("linear", "yes")
             _require(linear in {"yes", "no"}, f"Invalid spine linear flag: {linear!r}")
             seq.append((member, linear))
@@ -307,7 +309,8 @@ def _spine_and_docs(archive: ZipFile, names: set[str], *, read_text: bool) -> tu
                 skipped.add(member)
                 continue
             body = parse_xml(read_xml_member(archive, member)).getroot().find(f"{{{XHTML}}}body")
-            _require(body is not None, f"Missing XHTML body: {member}")
+            if body is None:
+                raise ValueError(f"Missing XHTML body: {member}")
             text_hashes[member] = _hash_reading_text(body)
     return spines, text_hashes, sorted(skipped)
 
@@ -337,7 +340,7 @@ def replace_members(source: Path, output: Path, replacements: dict[str, bytes]) 
         for name, data in replacements.items():
             _require(len(data) <= LIMIT_MEMBER, f"Replacement exceeds size limit: {name}")
             with archive.open(name) as member:
-                before[name] = file_digest(member, "sha256").hexdigest()
+                before[name] = file_digest(cast("ZipExtFile", member), "sha256").hexdigest()
             digest = sha256(data).hexdigest()
             if before[name] != digest:
                 changed[name] = digest

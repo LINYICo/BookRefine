@@ -1,76 +1,49 @@
 # BookRefine
 
-BookRefine is a macOS agent skill for editing and validating EPUBs and querying WeChat Reading.
-
-## Features
-
-- Inspect metadata, replace covers, and repair XHTML, navigation, or footnotes.
-- Migrate EPUB 2 or convert other e-book formats to the W3C EPUB Recommendation.
-- Compare edits against the source, then verify the candidate for delivery.
-- Search books and query shelves, reading progress, highlights, and notes through the read-only WeChat Reading gateway.
-
-## Tech stack
-
-| Category | Technology | Details |
-| --- | --- | --- |
-| Runtime | CPython, uv | Managed Python on macOS |
-| EPUB editing | lxml, Beautiful Soup, epublib | Targeted markup edits and package reconstruction |
-| Conversion and validation | ebook-convert, EPUBCheck | Format conversion and EPUB diagnostics |
-| WeChat Reading | WeChat Reading gateway | Read-only HTTPS queries with macOS Keychain support |
-
-## Architecture
-
-```mermaid
-flowchart TB
-    Agent["Agent client"] --> Skill["BookRefine"]
-    Skill --> EPUB["EPUB editing and conversion"]
-    EPUB --> Validation["Fidelity checks and EPUBCheck"]
-    Skill --> CLI["WeChat Reading CLI"]
-    Keychain["Environment or macOS Keychain"] --> CLI
-    CLI --> Gateway["WeChat Reading gateway"]
-```
-
-## Project structure
-
-```text
-.
-├── .github/           # Checks and release publishing
-├── bookrefine/        # Installable skill
-│   ├── SKILL.md       # Agent workflow and safety rules
-│   ├── agents/        # Agent interface metadata
-│   ├── pyproject.toml # Runtime dependencies and tooling
-│   ├── references/    # Task guides
-│   └── scripts/       # EPUB helpers and WeChat Reading CLI
-├── tests/             # Automated checks and local fixture directory
-├── RELEASES.md        # Public release history
-└── LICENSE            # MIT license
-```
+BookRefine is a macOS agent skill for inspecting, editing, converting, and validating EPUBs and querying WeChat Reading. It supports targeted metadata, cover, XHTML, navigation, and footnote edits, EPUB 2 migration, and read-only queries for books, shelves, progress, highlights, and notes.
 
 ## Requirements
 
-BookRefine supports macOS. Use the latest stable toolchain and dependencies (`Latest`), including [uv](https://docs.astral.sh/uv/) to manage CPython. Install [EPUBCheck](https://github.com/w3c/epubcheck/releases/latest) and [Java](https://adoptium.net/) for conformance checks, and [jq](https://jqlang.org/manual/) to inspect JSON reports. WeChat Reading queries require an API key.
+**Latest** means the latest stable release. Use uv-managed CPython within the compatibility range in [pyproject.toml](bookrefine/pyproject.toml).
 
-## Installation
+| Scope | Dependencies | Version |
+| --- | --- | --- |
+| Python runtime | epublib, beautifulsoup4, lxml, ebook-convert, keyring | Latest |
+| System tools | uv, EPUBCheck, Java, jq | Latest |
+| Development | Ruff, ty, pytest, shuck-cli, types-lxml | Latest |
+
+Install uv, EPUBCheck, Java, and jq separately. EPUBCheck needs Java, and the test suite also needs `javac`. WeChat Reading queries require an API key. [EPUBCheck releases](https://github.com/w3c/epubcheck/releases/latest) · [uv installation](https://docs.astral.sh/uv/getting-started/installation/)
+
+## Install and use
 
 1. Download and extract [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip).
 2. Copy the extracted `bookrefine/` directory into your agent client's skill directory. For Codex, use `~/.agents/skills/`.
-3. From the installed directory, follow the [runtime setup](bookrefine/SKILL.md#runtime).
+3. Follow the [runtime setup](bookrefine/SKILL.md#runtime) from the installed directory. Routine tasks use that prepared environment.
 
-## Usage
-
-Ask `$bookrefine` to replace a cover, repair navigation, convert a document, or explain EPUBCheck results. Use the [skill workflow](bookrefine/SKILL.md) for task-specific guidance and the [WeChat Reading setup](bookrefine/references/weread.md) for credential and query instructions.
+Ask `$bookrefine` to repair navigation, convert a book, or explain EPUBCheck results. See the [task guides](bookrefine/SKILL.md#task-guides) and [WeChat Reading setup](bookrefine/references/weread.md#configure-credentials).
 
 ## Development
 
-Install [Shuck](https://github.com/ewhauser/shuck/releases/latest) alongside the runtime tools and run the checks from the repository root.
+Run the same checks as CI from the repository root on Apple Silicon macOS. The [Shuck PyPI distribution](https://pypi.org/project/shuck-cli/) currently provides an Apple Silicon macOS wheel.
 
 ```sh
 sh tests/check.sh
 ```
 
-The check script tests and packages one Git snapshot. To use staged changes, run `sh tests/check.sh "$(git write-tree)"`. Keep real-book samples under `tests/Testfile/`.
+The check script resolves one Git snapshot, prepares its dev environment with `uv sync --group dev --upgrade`, runs Ruff, ty, Shuck and pytest, then validates and smoke-tests the actual ZIP in a clean runtime-only environment. It records installed versions and emits the ZIP, checksum and release notes after all checks pass. To check staged changes, use `sh tests/check.sh "$(git write-tree)"`. Keep real books and private reports under `tests/Testfile/`.
 
-For an authorized release, align the versions in `bookrefine/pyproject.toml`, `bookrefine/SKILL.md`, and [RELEASES.md](RELEASES.md). Push a `Release vX.Y.Z` commit to `main` to publish the tested ZIP after CI passes.
+For targeted development in the working tree, prepare its virtual environment and collect tests with the project interpreter.
+
+```sh
+uv sync --project bookrefine --python "$(uv python find --no-project --managed-python cpython)" --group dev --upgrade
+bookrefine/.venv/bin/python -m pytest -c bookrefine/pyproject.toml tests --collect-only
+```
+
+Check whether Homebrew Ruff or Shuck is installed and used by other projects. After validating the migration, the maintainer can remove unused installations with `brew uninstall ruff shuck`.
+
+## Release
+
+For an authorized release, update the version in `bookrefine/pyproject.toml`, `bookrefine/SKILL.md`, and [RELEASES.md](RELEASES.md), then push a `Release vX.Y.Z` commit to `main`. GitHub Actions publishes the verified `BookRefine.zip` from that commit after macOS checks pass.
 
 ## License
 

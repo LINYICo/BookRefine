@@ -1,5 +1,17 @@
 # Releases
 
+## 1.7.2 - 2026-12-02
+
+### Development
+
+- Manage Ruff, ty, pytest, and Shuck in the uv project environment. Run the same lint, formatting, type, shell, and integration checks locally and in CI.
+- Migrate the unittest suite to pytest and collect EPUB, ZIP, validator, and WeChat Reading parameter cases individually.
+
+### Release verification
+
+- Check the archive against the Skill file list and verify the installed runtime dependency set in a clean installation.
+- Exercise EPUB editing, validation, conversion, and the WeChat Reading CLI from the extracted release.
+
 ## 1.7.1 - 2026-12-01
 
 ### Improvements

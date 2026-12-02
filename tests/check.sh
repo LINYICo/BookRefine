@@ -25,7 +25,8 @@ cd "$snapshot"
 unset VIRTUAL_ENV UV_PYTHON UV_PROJECT_ENVIRONMENT
 uv python install cpython --upgrade --no-bin
 interpreter=$(uv python find --no-project --managed-python cpython)
-ruff_target=$("$interpreter" -I - <<'PY'
+ruff_target=$(
+  "$interpreter" -I - <<'PY'
 import json
 import re
 import sys
@@ -57,9 +58,14 @@ uv sync --project bookrefine --python "$interpreter" --group dev --upgrade
 ruff=bookrefine/.venv/bin/ruff
 "$ruff" check --config bookrefine/pyproject.toml --target-version "$ruff_target" .
 "$ruff" format --check --config bookrefine/pyproject.toml --target-version "$ruff_target" .
-shuck check .github/workflows tests/check.sh
-
 python=bookrefine/.venv/bin/python
+ty=bookrefine/.venv/bin/ty
+shuck=bookrefine/.venv/bin/shuck
+"$ty" check --project bookrefine --python "$snapshot/bookrefine/.venv" --error-on-warning bookrefine/scripts tests
+"$shuck" check .github/workflows tests/check.sh
+"$shuck" format --check --dialect posix --indent-style space --indent-width 2 tests/check.sh
+sh -n tests/check.sh
+
 version=$("$python" -I -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("bookrefine/pyproject.toml").read_text())["project"]["version"])')
 grep -Fxq "  version: \"$version\"" bookrefine/SKILL.md
 awk -v heading="## $version - " '
@@ -70,7 +76,7 @@ awk -v heading="## $version - " '
   }
   found { print }
   END { if (!found) exit 1 }
-' RELEASES.md > release-notes.md
+' RELEASES.md >release-notes.md
 {
   echo "Source: $source"
   echo "Version: $version"
@@ -78,14 +84,16 @@ awk -v heading="## $version - " '
   "$python" -VV
   uv --version
   "$ruff" --version
-  shuck --version
+  "$ty" --version
+  "$python" -m pytest --version
+  "$shuck" --version
   jq --version
   java -version 2>&1
   epubcheck --version
   uv pip freeze --python "$python"
-} > release-environment.txt
+} >release-environment.txt
 cat release-environment.txt
-"$python" -m unittest discover -s tests -v
+"$python" -m pytest -c bookrefine/pyproject.toml tests -rP
 
-shasum -a 256 BookRefine.zip > BookRefine.zip.sha256
+shasum -a 256 BookRefine.zip >BookRefine.zip.sha256
 cp BookRefine.zip BookRefine.zip.sha256 release-environment.txt release-notes.md "$root/"

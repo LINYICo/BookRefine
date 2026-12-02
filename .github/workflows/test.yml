@@ -24,17 +24,6 @@ jobs:
         with:
           distribution: temurin
           java-version: latest
-      - name: Find latest Shuck release
-        id: shuck
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          version=$(gh api repos/ewhauser/shuck/releases/latest --jq .tag_name)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-      - uses: ewhauser/shuck-action@9cadfc28756c064e2069d58dda7ce83ad7cb8152
-        with:
-          mode: setup
-          shuck-version: ${{ steps.shuck.outputs.version }}
       - name: Prepare jq and EPUBCheck Latest
         env:
           GH_TOKEN: ${{ github.token }}
