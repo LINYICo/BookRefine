@@ -14,20 +14,24 @@ BookRefine is a macOS agent skill for editing, converting, and validating EPUBs 
 | Category | Technology | Details |
 | --- | --- | --- |
 | Runtime | CPython and uv | Manage Python and its environment on macOS |
-| EPUB editing | epublib, lxml, and Beautiful Soup | Inspect packages and edit XML, XHTML, and resources |
-| Conversion and validation | ebook-convert and EPUBCheck | Convert formats and verify EPUB conformance |
+| EPUB editing | lxml, epublib, and Beautiful Soup | Inspect packages, preserve reading content, and edit EPUB resources |
+| Conversion and conformance | ebook-convert and EPUBCheck | Convert supported formats and validate EPUBs |
+| Native checks | Swift, Image I/O, WebKit, and Vision | Decode raster images, sample layouts offline, and detect QR codes |
 | WeChat Reading | WeChat Reading gateway | Send read-only requests and store credentials in macOS Keychain |
 
 ## Architecture
 
 ```mermaid
 flowchart TB
-    Agent["Agent client"] --> Skill["BookRefine"]
-    Skill --> EPUB["EPUB editing and conversion"]
-    EPUB --> Validation["Fidelity checks and EPUBCheck"]
-    Skill --> CLI["WeChat Reading CLI"]
-    Keychain["Environment or macOS Keychain"] --> CLI
-    CLI --> Gateway["WeChat Reading gateway"]
+    Agent["Agent client"] --> Skill["BookRefine skill"]
+    Skill --> Workflow["EPUB workflow CLI"]
+    Workflow --> Package["Local EPUB package and staged edits"]
+    Workflow --> Check["EPUBCheck and fidelity checks"]
+    Workflow --> Native["Swift: Image I/O, WebKit, and Vision"]
+    Skill --> Converter["ebook-convert"]
+    Skill --> WeRead["WeChat Reading CLI"]
+    Keychain["macOS Keychain or environment"] --> WeRead
+    WeRead --> Gateway["Read-only WeChat Reading gateway"]
 ```
 
 ## Project structure
@@ -74,15 +78,16 @@ Release acceptance runs on Apple Silicon. The full development workflow requires
 
 Ask `$bookrefine` to replace a cover, repair navigation, convert a document, or explain EPUBCheck results. Use the [task guides](bookrefine/SKILL.md#task-guides) for EPUB work. WeChat Reading queries require an [API key](bookrefine/references/weread.md#configure-credentials).
 
-BookRefine keeps the embedded cover unless you request a replacement. Use the [layout check](bookrefine/references/validation.md#apple-books) to sample an EPUB locally with WebKit. The layout check and optional QR review use the macOS Swift toolchain.
+BookRefine keeps the embedded cover unless you request a replacement. The [cover workflow](bookrefine/references/metadata.md#replace-a-cover) verifies the target edition and candidate image. Cover decoding, [layout checks](bookrefine/references/validation.md#apple-books), and QR review use the macOS Swift toolchain.
 
 ## Development
 
-Use a JDK with `java` and `javac` on `PATH`. With Homebrew OpenJDK, add its `bin` directory. CI uses the SHA-pinned `setup-java` action.
+Use a JDK with `java` and `javac` on `PATH` and make the Swift toolchain available through `xcrun`. With Homebrew OpenJDK, add its `bin` directory. CI uses the SHA-pinned `setup-java` action.
 
 ```sh
 export PATH="$(brew --prefix openjdk)/bin:$PATH"
 javac -version
+xcrun swift --version
 ```
 
 From the repository root, prepare the development environment and run a targeted regression test.
@@ -105,7 +110,7 @@ sh tests/check.sh
 BOOKREFINE_AUDIT_LATEST=1 sh tests/check.sh "$(git write-tree)"
 ```
 
-Full acceptance checks the snapshot, builds its ZIP, and passes that archive to pytest for an independent runtime installation and smoke test. It writes the ZIP, checksum, environment record, and release notes to the repository root after the checks pass. Set `BOOKREFINE_AUDIT_LATEST=1` to include the PyPI audit locally. It compares direct dependencies with upstream stable releases and uses uv to diagnose version differences.
+Full acceptance checks the snapshot, type-checks Swift, runs native WebKit and Vision tests, and verifies an independent runtime installation from the release ZIP. It writes the ZIP, checksum, environment record, and release notes to the repository root after the checks pass. Set `BOOKREFINE_AUDIT_LATEST=1` to include the PyPI audit locally. It compares direct dependencies with upstream stable releases and uses uv to diagnose version differences.
 
 Set `BOOKREFINE_AUDIT_SECURITY=1` to opt in to uv's preview security audit for locked runtime dependencies.
 

@@ -66,6 +66,7 @@ shuck=bookrefine/.venv/bin/shuck
 "$shuck" check --isolated .github/workflows tests/check.sh
 "$shuck" format --isolated --check --dialect posix --indent-style space --indent-width 2 tests/check.sh
 sh -n tests/check.sh
+xcrun swiftc -typecheck bookrefine/scripts/epub_preview.swift
 
 version=$("$python" -I -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("bookrefine/pyproject.toml").read_text())["project"]["version"])')
 grep -Fxq "  version: \"$version\"" bookrefine/SKILL.md
@@ -96,6 +97,7 @@ awk -v heading="## $version - " '
   java -version 2>&1
   javac -version 2>&1
   epubcheck --version
+  xcrun swift --version
   uv pip freeze --python "$python"
 } >release-environment.txt
 cat release-environment.txt

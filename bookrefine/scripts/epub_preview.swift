@@ -1,16 +1,89 @@
 import AppKit
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 import Vision
 import WebKit
 
-let policy = "default-src 'none'; img-src bookrefine: data:; style-src bookrefine: 'unsafe-inline'; font-src bookrefine:; media-src bookrefine:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+let policy = "default-src 'none'; img-src bookrefine:; style-src bookrefine: 'unsafe-inline'; font-src bookrefine:; media-src bookrefine:; connect-src 'none'; form-action 'none'; base-uri 'none'"
+
+let rasterMedia = [
+    "image/gif": UTType.gif.identifier,
+    "image/jpeg": UTType.jpeg.identifier,
+    "image/png": UTType.png.identifier,
+    "image/webp": UTType.webP.identifier
+]
+let maxPixels = 5_600_000
+let maxBytes = 16 * 1024 * 1024
+
+func inspectRaster(_ file: URL, mime: String, qr: Bool) throws -> [String: Any] {
+    let invalid: (String) -> [String: Any] = { ["status": $0] }
+    guard let mimeType = rasterMedia[mime],
+          let length = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, length <= maxBytes,
+          let source = CGImageSourceCreateWithURL(file as CFURL, nil),
+          CGImageSourceGetType(source) as String? == mimeType,
+          CGImageSourceGetStatus(source) == .statusComplete else {
+        return invalid("invalid_image")
+    }
+    if let properties = CGImageSourceCopyProperties(source, nil) as? [CFString: Any],
+       let width = properties[kCGImagePropertyPixelWidth] as? Int,
+       let height = properties[kCGImagePropertyPixelHeight] as? Int,
+       (width <= 0 || height <= 0 || width > maxPixels / height) {
+        return invalid("image_limit")
+    }
+    let count = CGImageSourceGetCount(source)
+    guard (1...60).contains(count) else { return invalid("image_limit") }
+    var frames: [(width: Int, height: Int)] = []
+    var total = 0
+    for index in 0..<count {
+        guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int,
+              let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0 else { return invalid("invalid_image") }
+        guard width <= maxPixels / height else { return invalid("image_limit") }
+        total += width * height
+        guard total <= 4 * maxPixels else { return invalid("image_limit") }
+        frames.append((width, height))
+    }
+    var qrCount = 0
+    var hosts = Set<String>()
+    for (index, size) in frames.enumerated() {
+        let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+        guard let image = CGImageSourceCreateImageAtIndex(source, index, options),
+              CGImageSourceGetStatusAtIndex(source, index) == .statusComplete,
+              image.width == size.width, image.height == size.height,
+              let bitmap = CGContext(
+                data: nil, width: size.width, height: size.height, bitsPerComponent: 8,
+                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return invalid("invalid_image") }
+        bitmap.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
+        if qr {
+            guard let decoded = bitmap.makeImage() else { return invalid("invalid_image") }
+            let request = VNDetectBarcodesRequest()
+            request.symbologies = [.qr]
+            try VNImageRequestHandler(cgImage: decoded).perform([request])
+            let results = request.results ?? []
+            qrCount += results.count
+            for result in results {
+                if let payload = result.payloadStringValue, let url = URLComponents(string: payload),
+                   let host = url.host, ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
+                    hosts.insert(host)
+                }
+            }
+        }
+    }
+    return ["status": "ok", "dimensions": [frames[0].width, frames[0].height],
+            "frame_count": count, "qr_count": qrCount, "hosts": hosts.sorted()]
+}
 
 final class LocalResources: NSObject, WKURLSchemeHandler {
     let root: URL
+    let types: [String: String]
 
-    init(root: URL) {
+    init(root: URL, types: [String: String]) {
         self.root = root
+        self.types = types
     }
 
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
@@ -18,14 +91,13 @@ final class LocalResources: NSObject, WKURLSchemeHandler {
             task.didFailWithError(URLError(.unsupportedURL))
             return
         }
-        let file = root.appendingPathComponent(String(url.path.dropFirst())).standardizedFileURL
-        guard file.path.hasPrefix(root.path + "/"), let data = try? Data(contentsOf: file) else {
+        let member = String(url.path.dropFirst())
+        let file = root.appendingPathComponent(member).standardizedFileURL
+        guard let mime = types[member], file.path.hasPrefix(root.path + "/"),
+              let data = try? Data(contentsOf: file) else {
             task.didFailWithError(URLError(.fileDoesNotExist))
             return
         }
-        let fileType = file.pathExtension.lowercased()
-        let mime = ["html": "application/xhtml+xml", "xhtml": "application/xhtml+xml", "css": "text/css"][fileType]
-            ?? UTType(filenameExtension: fileType)?.preferredMIMEType ?? "application/octet-stream"
         guard let response = HTTPURLResponse(
             url: url,
             statusCode: 200,
@@ -47,6 +119,7 @@ final class LayoutView: NSObject, WKNavigationDelegate {
     let view: WKWebView
     var result: [String: Any]?
     var failed = false
+    var expectedDocument: URL?
 
     init(width: Int, height: Int, resources: LocalResources, blocker: WKContentRuleList) {
         let configuration = WKWebViewConfiguration()
@@ -62,32 +135,55 @@ final class LayoutView: NSObject, WKNavigationDelegate {
     func webView(_ webView: WKWebView, decidePolicyFor navigation: WKNavigationAction,
                  decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         let url = navigation.request.url
-        decisionHandler(url?.scheme == "bookrefine" && url?.host == "preview" ? .allow : .cancel)
+        decisionHandler(url == expectedDocument && navigation.targetFrame?.isMainFrame == true ? .allow : .cancel)
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        webView.evaluateJavaScript("""
-        (() => {
+        webView.callAsyncJavaScript("""
           const root = document.documentElement;
           const body = document.body;
-          const images = Array.from(document.querySelectorAll('img, image')).map(image => ({
-            loaded: image.localName === 'image' ? image.getBBox().width > 0 : image.complete && image.naturalWidth > 0,
-            width: Math.ceil(image.getBoundingClientRect().width),
-            height: Math.ceil(image.getBoundingClientRect().height)
+          if (root.localName !== 'html' || !body || body.localName !== 'body') return null;
+          const elements = Array.from(body.querySelectorAll('img, svg image, input[type=image]'));
+          if (elements.length > 512) return null;
+          const images = await Promise.all(elements.map(async element => {
+            let image = element;
+            if (element.localName !== 'img') {
+              image = new Image();
+              image.src = element.getAttribute('src') ?? element.getAttribute('href')
+                ?? element.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? '';
+            } else {
+              image.loading = 'eager';
+            }
+            let loaded = false;
+            try {
+              await image.decode();
+              loaded = image.naturalWidth > 0;
+            } catch {}
+            const box = element.getBoundingClientRect();
+            return {loaded, width: Math.ceil(box.width), height: Math.ceil(box.height)};
           }));
+          const viewportWidth = root.clientWidth;
+          const viewportEscapes = Array.from(body.querySelectorAll('img, svg, table, pre')).some(element => {
+            const box = element.getBoundingClientRect();
+            if (!box.width || !box.height || getComputedStyle(element).visibility === 'hidden') return false;
+            for (let parent = element.parentElement; parent && parent !== body; parent = parent.parentElement) {
+              if (['auto', 'scroll'].includes(getComputedStyle(parent).overflowX)
+                  && parent.scrollWidth > parent.clientWidth) {
+                const clip = parent.getBoundingClientRect();
+                return clip.left < -1 || clip.right > viewportWidth + 1;
+              }
+            }
+            return box.left < -1 || box.right > viewportWidth + 1;
+          });
           return {
-            viewport_width: root.clientWidth,
+            viewport_width: viewportWidth,
             content_width: Math.max(root.scrollWidth, body.scrollWidth),
             viewport_height: window.innerHeight,
             content_height: Math.max(root.scrollHeight, body.scrollHeight),
-            viewport_escapes: Array.from(body.querySelectorAll('img, svg, table')).some(element => {
-              const box = element.getBoundingClientRect();
-              return box.left < -1 || box.right > root.clientWidth + 1;
-            }),
+            viewport_escapes: viewportEscapes,
             images: images
-          }
-        })()
-        """, in: nil, in: .defaultClient) { [weak self] outcome in
+          };
+        """, arguments: [:], in: nil, in: .defaultClient) { [weak self] outcome in
             switch outcome {
             case .success(let value):
                 self?.result = value as? [String: Any]
@@ -118,7 +214,7 @@ func waitUntil(seconds: TimeInterval, done: () -> Bool) {
     }
 }
 
-func inspectLayout(root: URL, members: [String]) throws -> [[String: Any]] {
+func inspectLayout(root: URL, types: [String: String], members: [String]) throws -> [[String: Any]] {
     _ = NSApplication.shared
     let rules = """
     [
@@ -138,7 +234,7 @@ func inspectLayout(root: URL, members: [String]) throws -> [[String: Any]] {
     }
     waitUntil(seconds: 12) { compiled }
     guard let blocker else { throw URLError(.cannotLoadFromNetwork) }
-    let resources = LocalResources(root: root)
+    let resources = LocalResources(root: root, types: types)
     var checks: [[String: Any]] = []
     for member in members {
         for width in [390, 900] {
@@ -148,6 +244,7 @@ func inspectLayout(root: URL, members: [String]) throws -> [[String: Any]] {
             location.host = "preview"
             location.path = "/" + member
             guard let url = location.url else { throw URLError(.badURL) }
+            reader.expectedDocument = url
             reader.view.load(URLRequest(url: url))
             waitUntil(seconds: 8) { reader.result != nil || reader.failed }
             var result = reader.result ?? ["incomplete": true]
@@ -159,27 +256,24 @@ func inspectLayout(root: URL, members: [String]) throws -> [[String: Any]] {
     return checks
 }
 
-func inspectQR(root: URL) throws -> [[String: Any]] {
-    var findings: [[String: Any]] = []
-    for file in try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) {
-        let request = VNDetectBarcodesRequest()
-        request.symbologies = [.qr]
-        try VNImageRequestHandler(url: file).perform([request])
-        let matches = request.results ?? []
-        guard !matches.isEmpty else { continue }
-        let hosts = matches.compactMap { item in
-            item.payloadStringValue.flatMap { URLComponents(string: $0)?.host }
-        }
-        findings.append(["image": file.lastPathComponent, "qr_count": matches.count, "hosts": Array(Set(hosts)).sorted()])
-    }
-    return findings
-}
-
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count >= 2 else { exit(2) }
+guard args.count >= 3, ["layout", "raster", "qr"].contains(args[0]) else { exit(2) }
 let directory = URL(fileURLWithPath: args[1], isDirectory: true).standardizedFileURL
 do {
-    let result = args[0] == "qr" ? try inspectQR(root: directory) : try inspectLayout(root: directory, members: Array(args.dropFirst(2)))
+    let types = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(fileURLWithPath: args[2])))
+    let result: [[String: Any]]
+    if args[0] == "layout" {
+        result = try inspectLayout(root: directory, types: types, members: Array(args.dropFirst(3)))
+    } else {
+        result = types.keys.sorted().map { member in
+            let target = directory.appendingPathComponent(member).standardizedFileURL
+            guard target.path.hasPrefix(directory.path + "/"), let mime = types[member] else {
+                return ["member": member, "status": "invalid_image"]
+            }
+            let report = (try? inspectRaster(target, mime: mime, qr: args[0] == "qr")) ?? ["status": "scan_failed"]
+            return report.merging(["member": member]) { value, _ in value }
+        }
+    }
     FileHandle.standardOutput.write(try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys]))
 } catch {
     FileHandle.standardError.write(Data("Native EPUB check failed\n".utf8))

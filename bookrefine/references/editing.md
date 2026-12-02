@@ -32,7 +32,7 @@ Run from the installed skill directory. Use an unused output file and report dir
 .venv/bin/python -m scripts.epub_workflow migrate source.epub baseline.epub --reports migration-reports
 ```
 
-The command creates EPUB 3 navigation from the NCX, checks targets, repairs legacy XHTML, and converts OPF metadata. It delivers the baseline after EPUBCheck and comparison of the spine, reading text, links, and member changes. Review reported errors or unsupported structures before attempting targeted repairs. Apply requested changes to the verified baseline.
+The command creates EPUB 3 navigation from the NCX, checks targets, repairs legacy XHTML, and converts OPF metadata. It delivers the baseline after EPUBCheck and comparison of the spine, reading text, links, and member changes. The migration preserves stylesheets. Review reported stylesheet defects or unsupported structures and repair them separately before you retry migration. Apply requested changes to the verified baseline.
 
 Compare the source, baseline, and candidate using [three-stage verification](validation.md#three-stage-verification).
 
@@ -43,4 +43,4 @@ Compare the source, baseline, and candidate using [three-stage verification](val
 .venv/bin/python -m scripts.epub_workflow ads candidate.epub --qr
 ```
 
-Review each candidate in context. The report identifies the member, spine position, promotional text, and known distributor domains. Optional Vision review checks referenced JPEG, PNG, and GIF images for QR codes and reports hosts without opening them. Review any images listed as unscanned. A code, link, or phrase alone can occur in legitimate text or illustrations. Remove only confirmed promotions in the requested scope and preserve copyright and attribution.
+Review each candidate in context. The report identifies the member, spine position, promotional text, and known distributor domains. Optional Vision review decodes referenced JPEG, PNG, GIF, and WebP files with Image I/O. It reports QR counts and HTTP or HTTPS hosts without opening them. Review unsupported, corrupt, or over-limit images listed as unscanned. A code, link, or phrase alone can occur in legitimate text or illustrations. Remove only confirmed promotions in the requested scope and preserve copyright and attribution.

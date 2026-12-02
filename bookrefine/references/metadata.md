@@ -35,9 +35,8 @@ Pass an unused staged path to `out`. The helper returns `False` for a matching t
 
 ```python
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
-from zipfile import ZipFile
+
 from lxml import etree
 
 sys.path.insert(0, "/abs/path/to/bookrefine/scripts")
@@ -45,43 +44,24 @@ import epub_safe
 
 
 def edit_title(src: Path, out: Path, verified_title: str) -> bool:
-    with src.open("rb") as stream, ZipFile(stream) as zf:
-        names = epub_safe.check_zip(zf, stream)
-        if protected := epub_safe.protection_entries(names):
-            raise ValueError(f"Protected publication: {protected}")
-        rootfiles = epub_safe.package_paths(zf)
-        if len(rootfiles) != 1:
-            raise ValueError(f"Expected one OPF package; verify the intended package: {rootfiles}")
-        opf_member = rootfiles[0]
-        opf_tree = epub_safe.parse_xml(epub_safe.read_xml_member(zf, opf_member))
+    with epub_safe.checked_epub(src) as archive:
+        package, root = epub_safe.single_package(archive)
 
-    opf_root = opf_tree.getroot()
-    meta = opf_root.find(f"{{{epub_safe.OPF}}}metadata")
-    if meta is None:
-        raise ValueError("Missing <metadata> element in OPF")
-
-    title_tag = "{http://purl.org/dc/elements/1.1/}title"
-    titles = meta.findall(title_tag)
+    metadata = epub_safe.required(root, epub_safe.tag(epub_safe.OPF, "metadata"))
+    title_tag = epub_safe.tag(epub_safe.DC, "title")
+    titles = metadata.findall(title_tag)
     if len(titles) > 1:
-        raise ValueError("Multiple dc:title entries; use OPF refinements to identify the intended title")
-    title = titles[0] if titles else None
-    if title is not None and title.text == verified_title:
+        raise ValueError("Multiple dc:title entries require an explicit scope")
+    if titles and titles[0].text == verified_title:
         return False
-    if opf_root.get("version") != "3.0":
+    if root.get("version") != "3.0":
         raise ValueError("Confirm EPUB 3 before applying this edit")
 
-    modified_tag = f"{{{epub_safe.OPF}}}meta"
-    modified = [m for m in meta.findall(f"{modified_tag}[@property='dcterms:modified']") if "refines" not in m.attrib]
-    if len(modified) > 1:
-        raise ValueError("Multiple unrefined dcterms:modified entries; resolve with user authorization")
-    if title is None:
-        title = etree.SubElement(meta, title_tag)
+    title = titles[0] if titles else etree.SubElement(metadata, title_tag)
     title.text = verified_title
-    timestamp = modified[0] if modified else etree.SubElement(meta, modified_tag, property="dcterms:modified")
-    timestamp.text = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-    epub_safe.replace_members(src, out, {opf_member: etree.tostring(opf_tree, xml_declaration=True, encoding="utf-8")})
-    epub_safe.compare_epubs(src, out, expected_changed={opf_member}, preserve_spine=True)
+    epub_safe.set_modified(metadata)
+    epub_safe.replace_members(src, out, {package: epub_safe.serialize(root)})
+    epub_safe.compare_epubs(src, out, expected_changed={package}, preserve_spine=True)
     return True
 ```
 
@@ -89,9 +69,9 @@ def edit_title(src: Path, out: Path, verified_title: str) -> bool:
 
 Keep the embedded cover by default. Search for a cover only when the user requests a replacement.
 
-1. Match the ISBN, author, publisher, and edition against the copyright page and WeChat Reading book details. Open the cover URL from the matched API result and inspect the native image.
+1. Match the ISBN, author, publisher, and edition against the target EPUB and WeChat Reading. Check its OPF identifiers and copyright page. Open the cover URL from the matched API record and inspect the native image.
 2. If WeChat Reading lacks a verified high-resolution cover, search the web with the book title, ISBN, and edition. Prefer the publisher or an authorized retailer. Open the catalog page and check its edition details. Use the full-size image and visually verify the front cover, edition marks, and artwork against the publication or an authoritative catalog. Keep the embedded cover if no suitable image can be verified.
-3. Record each local candidate in a JSON array with `source` (`weread` or `search`), `isbn`, `catalog` (HTTPS), `image` (local path), and `edition_verified` (true after visual verification). The selector requires a native short side of at least 1,400 pixels and a maximum of 5.6 million pixels. Avoid upscaling, watermarks, mockups, and mismatched editions.
+3. Record each local candidate in a JSON array with `source` (`weread` or `search`), `isbn`, `catalog` (HTTPS), `image` (local path), and `edition_verified` (true after visual verification). The selector uses Swift and Image I/O to decode single-frame JPEG and PNG candidates. It requires a native short side of at least 1,400 pixels, a maximum of 5.6 million pixels, and at most 16 MiB per image. Avoid upscaling, watermarks, mockups, and mismatched editions.
 
 ```sh
 .venv/bin/python -m scripts.epub_workflow cover-plan --replace --isbn "$isbn" --evidence covers.json
@@ -99,4 +79,6 @@ Keep the embedded cover by default. Search for a cover only when the user reques
   --isbn "$isbn" --evidence covers.json --reports cover-reports
 ```
 
-When the plan returns `search`, perform step 2 and rerun it with the verified search candidates. The replacement command updates the declared embedded cover and checks that it matches the existing media type. For a format change, update the manifest and cover XHTML, preserve resources referenced elsewhere, and verify reading order and conformance. Follow the [Apple Books image requirements](validation.md#apple-books).
+When the plan returns `search`, perform step 2 and rerun it with the verified search candidates. The replacement command checks the requested ISBN against the target OPF `dc:identifier` values. When the package lacks an edition ISBN, append `--copyright-member OEBPS/copyright.xhtml` with the actual XHTML spine path. That page must contain a matching, unambiguous ISBN. A source-edition ISBN in `dc:source` alone cannot establish the target edition. Resolve conflicting ISBNs before proceeding.
+
+The replacement command updates the declared embedded cover and checks that it matches the existing media type. For a format change, update the manifest and cover XHTML, preserve resources referenced elsewhere, and verify reading order and conformance. Follow the [Apple Books image requirements](validation.md#apple-books).

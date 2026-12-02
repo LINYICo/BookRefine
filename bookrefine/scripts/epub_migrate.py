@@ -1,74 +1,26 @@
 import posixpath
-import re
-from datetime import UTC, datetime
 from pathlib import Path
-from tempfile import TemporaryDirectory
-from urllib.parse import quote, unquote, urlsplit
-from zipfile import ZipFile
 
 from lxml import etree
 
 from . import epub_safe
-
-OPF = epub_safe.OPF
-XHTML = epub_safe.XHTML
-DC = "http://purl.org/dc/elements/1.1/"
-NCX = "http://www.daisy.org/z3986/2005/ncx/"
-EPUB = "http://www.idpf.org/2007/ops"
-XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
-SVG = "http://www.w3.org/2000/svg"
-MATHML = "http://www.w3.org/1998/Math/MathML"
-
-
-def tag(namespace: str, name: str) -> str:
-    return f"{{{namespace}}}{name}"
-
-
-def required(parent: etree._Element, path: str) -> etree._Element:
-    found = parent.find(path)
-    if found is None:
-        raise ValueError(f"Required element missing: {path}")
-    return found
-
-
-def set_modified(metadata: etree._Element) -> None:
-    entries = [
-        item
-        for item in metadata.findall(f"{tag(OPF, 'meta')}[@property='dcterms:modified']")
-        if not item.get("refines")
-    ]
-    if len(entries) > 1:
-        raise ValueError("Multiple modification timestamps require review")
-    entry = entries[0] if entries else etree.SubElement(metadata, tag(OPF, "meta"), property="dcterms:modified")
-    entry.text = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def single_package(archive: ZipFile) -> tuple[str, etree._Element]:
-    paths = epub_safe.package_paths(archive)
-    if len(paths) != 1:
-        raise ValueError("Expected a single OPF package")
-    return paths[0], epub_safe.parse_xml(epub_safe.read_xml_member(archive, paths[0])).getroot()
-
-
-def local_target(base: str, href: str) -> tuple[str, str]:
-    url = urlsplit(href)
-    path = unquote(url.path, errors="strict")
-    if url.scheme or url.netloc or url.query or path.startswith("/") or not href:
-        raise ValueError("Expected a local EPUB reference")
-    member = posixpath.normpath(posixpath.join(posixpath.dirname(base), path)) if path else base
-    if not epub_safe.safe_member(member):
-        raise ValueError("EPUB reference escapes the archive")
-    return member, unquote(url.fragment, errors="strict")
-
-
-def relative_target(base: str, target: tuple[str, str]) -> str:
-    member, fragment = target
-    href = quote(posixpath.relpath(member, posixpath.dirname(base) or "."), safe="/")
-    return f"{href}#{quote(fragment)}" if fragment else href
-
-
-def serialize(root: etree._Element, *, html: bool = False) -> bytes:
-    return etree.tostring(root, xml_declaration=True, encoding="utf-8", doctype="<!DOCTYPE html>" if html else None)
+from .epub_safe import (
+    DC,
+    EPUB,
+    MATHML,
+    NCX,
+    OPF,
+    SVG,
+    XHTML,
+    XML_LANG,
+    local_target,
+    relative_target,
+    required,
+    serialize,
+    set_modified,
+    single_package,
+    tag,
+)
 
 
 def migrate_metadata(root: etree._Element, metadata: etree._Element) -> None:
@@ -184,10 +136,8 @@ def migrate_epub2(source: Path, output: Path, report_dir: Path) -> dict:
         raise ValueError("Choose a readable source and an unused .epub destination")
     source_digest = epub_safe.sha256_file(source)
     replacements = {}
-    with source.open("rb") as stream, ZipFile(stream) as archive:
-        names = epub_safe.check_zip(archive, stream)
-        if protected := epub_safe.protection_entries(names):
-            raise ValueError(f"Protected publication: {protected}")
+    with epub_safe.checked_epub(source) as archive:
+        names = set(archive.namelist())
         package, root = single_package(archive)
         if root.get("version") != "2.0":
             raise ValueError("Migration expects an EPUB 2 package")
@@ -246,19 +196,9 @@ def migrate_epub2(source: Path, output: Path, report_dir: Path) -> dict:
         documents = {}
         for item in items:
             media = item.get("media-type")
-            if media not in {"application/xhtml+xml", "text/css"}:
+            if media != "application/xhtml+xml":
                 continue
             member, _ = local_target(package, item.get("href", ""))
-            if media == "text/css":
-                original = archive.read(member)
-                repaired = re.sub(
-                    rb"@font-face\s*\{\s*font-family:\s*yinbiao\s*;\s*src:\s*url\(XXXXXXXXXXXXXXXX\)\s*;\s*\}",
-                    b"",
-                    original,
-                )
-                if repaired != original:
-                    replacements[member] = repaired
-                continue
             doc = epub_safe.parse_legacy_xhtml(epub_safe.read_xml_member(archive, member)).getroot()
             if doc.tag != tag(XHTML, "html") or any(isinstance(node, etree._Entity) for node in doc.iter()):
                 raise ValueError(f"Review unsupported XHTML markup or entity: {member}")
@@ -300,27 +240,6 @@ def migrate_epub2(source: Path, output: Path, report_dir: Path) -> dict:
             replacements[ncx_path] = updated_ncx
         replacements = {member: data for member, data in replacements.items() if archive.read(member) != data}
 
-    with TemporaryDirectory(prefix=".bookrefine-migrate-", dir=output.parent) as folder:
-        staged = Path(folder) / "migrated.epub"
-        before = epub_safe.run_epubcheck(source, report_dir / "source.json")
-        result = epub_safe.replace_members(source, staged, replacements, additions={nav_path: nav})
-        comparison = epub_safe.compare_epubs(
-            source,
-            staged,
-            expected_changed=set(replacements),
-            expected_added={nav_path},
-            expected_removed=set(),
-            preserve_spine=True,
-            preserve_text=True,
-            preserve_links=True,
-        )
-        if comparison["skipped_reading_docs"]:
-            raise ValueError("Migration could not verify all spine documents")
-        after = epub_safe.run_epubcheck(staged, report_dir / "migration.json")
-        epub_safe.assert_no_new_diagnostics(before, after)
-        if after.occurrences:
-            raise ValueError("Migration has residual EPUBCheck diagnostics")
-        if epub_safe.sha256_file(source) != source_digest or result["source_sha256"] != source_digest:
-            raise ValueError("Source EPUB changed during migration")
-        output.hardlink_to(staged)
-    return comparison
+    return epub_safe.validate_edit(
+        source, output, report_dir, "migration", source_digest, replacements, additions={nav_path: nav}
+    )

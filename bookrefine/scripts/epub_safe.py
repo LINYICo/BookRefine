@@ -10,16 +10,17 @@ import struct
 import subprocess
 from bisect import bisect_left
 from collections import Counter
-from collections.abc import Iterator
-from contextlib import suppress
+from collections.abc import Generator, Iterator
+from contextlib import contextmanager, suppress
 from copy import copy
+from datetime import UTC, datetime
 from hashlib import file_digest, sha256
 from html.entities import name2codepoint
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NamedTuple, cast
-from urllib.parse import unquote, urlsplit
+from urllib.parse import quote, unquote, urlsplit
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile
 
 from lxml import etree
@@ -28,6 +29,13 @@ CONTAINER = "META-INF/container.xml"
 MEDIA_TYPE = b"application/epub+zip"
 OPF = "http://www.idpf.org/2007/opf"
 XHTML = "http://www.w3.org/1999/xhtml"
+DC = "http://purl.org/dc/elements/1.1/"
+NCX = "http://www.daisy.org/z3986/2005/ncx/"
+EPUB = "http://www.idpf.org/2007/ops"
+XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
+SVG = "http://www.w3.org/2000/svg"
+MATHML = "http://www.w3.org/1998/Math/MathML"
+XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 PROTECTION = frozenset({"META-INF/encryption.xml", "META-INF/rights.xml", "META-INF/signatures.xml"})
 LIMIT_MEMBER = 256 * 1024**2
@@ -224,15 +232,79 @@ def archive_hashes(archive: ZipFile) -> dict[str, str]:
     return result
 
 
-def _resolve_href(package_member: str, href: str) -> str | None:
+def tag(namespace: str, name: str) -> str:
+    return f"{{{namespace}}}{name}"
+
+
+def required(parent: etree._Element, path: str) -> etree._Element:
+    found = parent.find(path)
+    if found is None:
+        raise ValueError(f"Required element missing: {path}")
+    return found
+
+
+def set_modified(metadata: etree._Element) -> None:
+    entries = [
+        item
+        for item in metadata.findall(f"{tag(OPF, 'meta')}[@property='dcterms:modified']")
+        if not item.get("refines")
+    ]
+    if len(entries) > 1:
+        raise ValueError("Multiple unrefined dcterms:modified entries require review")
+    entry = entries[0] if entries else etree.SubElement(metadata, tag(OPF, "meta"), property="dcterms:modified")
+    entry.text = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def single_package(archive: ZipFile) -> tuple[str, etree._Element]:
+    paths = package_paths(archive)
+    if len(paths) != 1:
+        raise ValueError("Expected a single OPF package")
+    return paths[0], parse_xml(read_xml_member(archive, paths[0])).getroot()
+
+
+def local_target(base: str, href: str) -> tuple[str, str]:
+    url = urlsplit(href)
+    path = unquote(url.path, errors="strict")
+    if url.scheme or url.netloc or url.query or path.startswith("/") or not href:
+        raise ValueError("Expected a local EPUB reference")
+    member = posixpath.normpath(posixpath.join(posixpath.dirname(base), path)) if path else base
+    if not safe_member(member):
+        raise ValueError("EPUB reference escapes the archive")
+    return member, unquote(url.fragment, errors="strict")
+
+
+def relative_target(base: str, target: tuple[str, str]) -> str:
+    member, fragment = target
+    href = quote(posixpath.relpath(member, posixpath.dirname(base) or "."), safe="/")
+    return f"{href}#{quote(fragment)}" if fragment else href
+
+
+def serialize(root: etree._Element, *, html: bool = False) -> bytes:
+    return etree.tostring(root, xml_declaration=True, encoding="utf-8", doctype="<!DOCTYPE html>" if html else None)
+
+
+@contextmanager
+def checked_epub(source: Path) -> Generator[ZipFile]:
+    _require(source.is_file(), "Source EPUB must be a regular file")
+    with source.open("rb") as stream, ZipFile(stream) as archive:
+        names = check_zip(archive, stream)
+        _require(not (protected := protection_entries(names)), f"Protected publication: {', '.join(protected)}")
+        yield archive
+
+
+def local_reference(base: str, href: str) -> tuple[str, str] | None:
     url = urlsplit(href)
     if url.scheme or url.netloc:
         return None
-    path = unquote(url.path, errors="strict")
-    _require(bool(path) and not path.startswith("/"), f"Invalid manifest href: {href!r}")
-    member = posixpath.normpath(posixpath.join(posixpath.dirname(package_member), path))
-    _require(safe_member(member), f"Manifest href escapes package: {href!r}")
-    return member
+    return local_target(base, href)
+
+
+def image_reference(node: etree._Element) -> str | None:
+    if node.tag == tag(XHTML, "img"):
+        return node.get("src")
+    if node.tag == tag(SVG, "image"):
+        return node.get(XLINK_HREF) or node.get("href")
+    return None
 
 
 def _iter_reading_text(element: etree._Element, preserve_ws: bool = False) -> Iterator[tuple[str, bool]]:
@@ -307,7 +379,8 @@ def _spine_and_docs(
         xhtml_docs: set[str] = set()
         nav_docs: set[str] = set()
         for item in manifest:
-            member = _resolve_href(pkg, item.get("href", ""))
+            target = local_reference(pkg, item.get("href", ""))
+            member = target[0] if target else None
             if item_id := item.get("id"):
                 _require(item_id not in id_to_member, f"Duplicate OPF manifest id: {item_id!r}")
                 id_to_member[item_id] = member
@@ -672,3 +745,41 @@ def assert_no_new_diagnostics(before: Diagnostics, after: Diagnostics) -> None:
     _require(before.version == after.version, "EPUBCheck version changed between runs")
     added = after.occurrences - before.occurrences
     _require(not added, f"New EPUBCheck diagnostics introduced: {len(added)} item(s)")
+
+
+def validate_edit(
+    source: Path,
+    output: Path,
+    report_dir: Path,
+    phase: str,
+    digest: str,
+    replacements: dict[str, bytes],
+    *,
+    additions: dict[str, bytes] | None = None,
+) -> dict:
+    if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
+        raise ValueError("Choose an unused .epub destination")
+    with TemporaryDirectory(prefix=".bookrefine-edit-", dir=output.parent) as folder:
+        candidate = Path(folder) / "candidate.epub"
+        before = run_epubcheck(source, report_dir / "source.json")
+        result = replace_members(source, candidate, replacements, additions=additions)
+        comparison = compare_epubs(
+            source,
+            candidate,
+            expected_changed=set(replacements),
+            expected_added=set(additions or {}),
+            expected_removed=set(),
+            preserve_spine=True,
+            preserve_text=True,
+            preserve_links=True,
+        )
+        if comparison["skipped_reading_docs"]:
+            raise ValueError("Could not verify all spine documents")
+        after = run_epubcheck(candidate, report_dir / f"{phase}.json")
+        assert_no_new_diagnostics(before, after)
+        if after.occurrences:
+            raise ValueError(f"{phase.capitalize()} has residual EPUBCheck diagnostics")
+        if result["source_sha256"] != digest or sha256_file(source) != digest:
+            raise ValueError("Source EPUB changed during editing")
+        output.hardlink_to(candidate)
+    return comparison

@@ -2,9 +2,9 @@
 name: bookrefine
 description: Inspect, edit, convert, and validate EPUBs on macOS. Use for metadata, covers, XHTML, navigation, footnotes, EPUB 2 migration, Apple Books checks, or read-only WeChat Reading queries.
 license: MIT
-compatibility: macOS with uv. EPUB validation requires EPUBCheck and Java. Use jq to inspect JSON reports.
+compatibility: macOS with uv. EPUB validation requires EPUBCheck and Java. Native cover, layout, and QR checks require Swift.
 metadata:
-  version: "1.7.6"
+  version: "1.7.7"
 ---
 
 # BookRefine

@@ -10,6 +10,12 @@ Use `ebook-convert` from the skill's environment. Review the options for the inp
 /abs/path/to/bookrefine/.venv/bin/ebook-convert source.epub candidate.txt
 ```
 
+## Supported formats
+
+BookRefine uses the [standalone ebook-convert package](https://github.com/NunoSempere/ebook-convert#supported-formats). Its supported plugins determine the available conversions. Common inputs include DOCX, HTML, Markdown, EPUB, FB2, MOBI, and TXT. Common outputs include EPUB, AZW3, DOCX, FB2, MOBI, RTF, and TXT.
+
+PDF input requires Poppler tools on `PATH`. The standalone package does not provide PDF output or OCR. Confirm each format pair with the installed command before running a conversion.
+
 ## Convert to EPUB
 
 Target the [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/). Set `--title`, `--authors`, and `--language` when verified metadata is available. Check the saved OPF version and metadata. Restore verified language tags altered during conversion, and use `und` when the language is unknown.

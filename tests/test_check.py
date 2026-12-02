@@ -84,7 +84,7 @@ fi
     )
     for name in ("uv", "python"):
         (bin_dir / name).chmod(0o755)
-    for name in ("epubcheck", "java", "javac", "jq"):
+    for name in ("epubcheck", "java", "javac", "jq", "xcrun"):
         (bin_dir / name).symlink_to("/usr/bin/true")
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("TEST_BIN", str(bin_dir))

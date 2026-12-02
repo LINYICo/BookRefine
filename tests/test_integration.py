@@ -19,8 +19,8 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 import epub_safe
-from bookrefine.scripts.epub_migrate import EPUB as EPUB_NS
 from bookrefine.scripts.epub_migrate import migrate_epub2
+from bookrefine.scripts.epub_safe import EPUB as EPUB_NS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "bookrefine/scripts"
