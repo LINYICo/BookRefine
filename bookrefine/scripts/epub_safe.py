@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from contextlib import suppress
 from copy import copy
 from hashlib import file_digest, sha256
+from html.entities import name2codepoint
 from io import BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -118,6 +119,34 @@ def read_xml_member(archive: ZipFile, name: str) -> bytes:
     _require(not info.is_dir(), f"XML member is a directory: {name}")
     _require(info.file_size <= LIMIT_XML, f"XML member exceeds size limit: {name}")
     return archive.read(info)
+
+
+def parse_legacy_xhtml(data: bytes) -> etree._ElementTree:
+    tree = parse_xml(data)
+    info = tree.docinfo
+    dtd = info.internalDTD
+    public_xhtml = {
+        "-//W3C//DTD XHTML 1.0 Strict//EN": "http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd",
+        "-//W3C//DTD XHTML 1.0 Transitional//EN": "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd",
+        "-//W3C//DTD XHTML 1.1//EN": "http://www.w3.org/TR/xhtml11/DTD/xhtml11.dtd",
+    }
+    if dtd is None or public_xhtml.get(info.public_id or "") != info.system_url:
+        return tree
+    _require(not dtd.entities(), "Custom XHTML entity declarations require manual review")
+    _require((info.encoding or "").lower() in {"utf-8", "ascii", "us-ascii"}, "Review legacy XHTML encoding")
+
+    def replace_entity(match: re.Match[bytes]) -> bytes:
+        value = match.group(1)
+        name = value.decode("ascii") if value else ""
+        codepoint = name2codepoint.get(name)
+        if codepoint is not None and name not in {"amp", "lt", "gt", "apos", "quot"}:
+            return f"&#{codepoint};".encode("ascii")
+        return match.group()
+
+    repaired = re.sub(
+        rb"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|&([A-Za-z][A-Za-z0-9]+);", replace_entity, data, flags=re.S
+    )
+    return parse_xml(repaired)
 
 
 def safe_member(name: str) -> bool:
@@ -261,11 +290,14 @@ def package_paths(archive: ZipFile) -> list[str]:
     )
 
 
-def _spine_and_docs(archive: ZipFile, names: set[str], *, read_text: bool) -> tuple[list, dict[str, str], list[str]]:
+def _spine_and_docs(
+    archive: ZipFile, names: set[str], *, read_text: bool, read_links: bool
+) -> tuple[list, dict[str, str], dict[str, list], list[str]]:
     rootfiles = package_paths(archive)
     _require(bool(rootfiles), "No OPF package listed in container.xml")
     spines: list = []
     text_hashes: dict[str, str] = {}
+    links: dict[str, list] = {}
     skipped: set[str] = set()
     for pkg in rootfiles:
         _require(pkg in names and not pkg.endswith("/"), f"Missing OPF package: {pkg}")
@@ -300,33 +332,50 @@ def _spine_and_docs(archive: ZipFile, names: set[str], *, read_text: bool) -> tu
             seq.append((member, linear))
         direction = spine.get("page-progression-direction", "default")
         spines.append((pkg, direction, seq))
-        if not read_text:
+        if not (read_text or read_links):
             continue
         for member, _ in seq:
-            if member in text_hashes:
+            if member in text_hashes or member in links:
                 continue
             if member not in xhtml_docs or member in nav_docs:
                 skipped.add(member)
                 continue
-            body = parse_xml(read_xml_member(archive, member)).getroot().find(f"{{{XHTML}}}body")
+            raw = read_xml_member(archive, member)
+            document = parse_legacy_xhtml(raw) if root.get("version") == "2.0" else parse_xml(raw)
+            body = document.getroot().find(f"{{{XHTML}}}body")
             if body is None:
                 raise ValueError(f"Missing XHTML body: {member}")
-            text_hashes[member] = _hash_reading_text(body)
-    return spines, text_hashes, sorted(skipped)
+            if read_text:
+                text_hashes[member] = _hash_reading_text(body)
+            if read_links:
+                links[member] = [
+                    (element.tag, attr, value)
+                    for element in body.iter()
+                    for attr, value in sorted(element.attrib.items())
+                    if attr in {"id", "href", "src", "{http://www.w3.org/1999/xlink}href"} and value
+                ]
+    return spines, text_hashes, links, sorted(skipped)
 
 
-def replace_members(source: Path, output: Path, replacements: dict[str, bytes]) -> dict:
+def replace_members(
+    source: Path, output: Path, replacements: dict[str, bytes], *, additions: dict[str, bytes] | None = None
+) -> dict:
     """Write a new EPUB only when a requested member changes, and verify all member digests."""
     _require(source.is_file(), "Source EPUB must be a regular file")
     _require(output.suffix.lower() == ".epub", "Output must have an .epub extension")
     _ensure_distinct_destination(source, output, "Output")
     _require(not output.exists(follow_symlinks=False), "Output file already exists; never overwrite an existing file")
-    _require(bool(replacements), "Replacements mapping must not be empty")
+    additions = additions or {}
+    _require(bool(replacements or additions), "Replacements mapping must not be empty")
 
     with source.open("rb") as stream, ZipFile(stream) as archive:
         stream.seek(0)
         source_digest = file_digest(stream, "sha256").hexdigest()
         names = check_zip(archive, stream)
+        for name, data in additions.items():
+            _require(safe_member(name) and not name.endswith("/") and name not in names, f"Invalid new member: {name}")
+            _require(len(data) <= LIMIT_MEMBER, f"New member exceeds size limit: {name}")
+        added = {name: sha256(data).hexdigest() for name, data in additions.items()}
         protected = protection_entries(names)
         _require(not protected, f"Protected publication: {', '.join(protected)}")
         unknown = sorted(set(replacements) - names)
@@ -344,7 +393,7 @@ def replace_members(source: Path, output: Path, replacements: dict[str, bytes]) 
             digest = sha256(data).hexdigest()
             if before[name] != digest:
                 changed[name] = digest
-        _require(bool(changed), "Replacement bytes match the source EPUB")
+        _require(bool(changed or added), "Replacement bytes match the source EPUB")
 
         with TemporaryDirectory(prefix=".bookrefine-", dir=output.parent) as tmp:
             staged = Path(tmp) / "candidate.epub"
@@ -365,11 +414,13 @@ def replace_members(source: Path, output: Path, replacements: dict[str, bytes]) 
                                 dst_member.write(chunk)
                             if digest is not None:
                                 before[name] = digest.hexdigest()
+                for name, data in additions.items():
+                    out_zip.writestr(name, data, compress_type=ZIP_DEFLATED)
 
             with staged.open("rb") as candidate, ZipFile(candidate) as out_zip:
                 check_zip(out_zip, candidate)
                 after = archive_hashes(out_zip)
-            _require(after == before | changed, "Written archive members differ from requested replacements")
+            _require(after == before | changed | added, "Written archive members differ from requested replacements")
 
             staged.chmod(0o600)
             output_digest = sha256_file(staged)
@@ -381,6 +432,7 @@ def replace_members(source: Path, output: Path, replacements: dict[str, bytes]) 
         "output_sha256": output_digest,
         "changed": {name: {"before": before[name], "after": changed[name]} for name in sorted(changed)},
         "unchanged_entries": len(before) - len(changed),
+        **({"added": added} if added else {}),
     }
 
 
@@ -393,6 +445,7 @@ def compare_epubs(
     expected_removed: set[str] | None = None,
     preserve_spine: bool = False,
     preserve_text: bool = False,
+    preserve_links: bool = False,
 ) -> dict:
     """Compare source and candidate EPUBs for file-member diffs, spine order, and spine XHTML reading-text hashes."""
     _require(source.is_file() and candidate.is_file(), "Source and candidate must be regular files")
@@ -403,16 +456,17 @@ def compare_epubs(
         with path.open("rb") as stream, ZipFile(stream) as archive:
             names = check_zip(archive, stream)
             members = archive_hashes(archive)
-            spines, texts, skipped = (
-                _spine_and_docs(archive, names, read_text=preserve_text)
-                if preserve_spine or preserve_text
-                else ([], {}, [])
+            spines, texts, links, skipped = (
+                _spine_and_docs(archive, names, read_text=preserve_text, read_links=preserve_links)
+                if preserve_spine or preserve_text or preserve_links
+                else ([], {}, {}, [])
             )
-        snapshots.append((sha256_file(path), members, spines, texts, skipped))
+        snapshots.append((sha256_file(path), members, spines, texts, links, skipped))
 
-    (src_sha, src_mem, src_spine, src_text, src_skipped), (cand_sha, cand_mem, cand_spine, cand_text, cand_skipped) = (
-        snapshots
-    )
+    (
+        (src_sha, src_mem, src_spine, src_text, src_links, src_skipped),
+        (cand_sha, cand_mem, cand_spine, cand_text, cand_links, cand_skipped),
+    ) = snapshots
     added = sorted(cand_mem.keys() - src_mem.keys())
     removed = sorted(src_mem.keys() - cand_mem.keys())
     shared = src_mem.keys() & cand_mem.keys()
@@ -439,6 +493,11 @@ def compare_epubs(
         text_changes = sorted(m for m in src_text.keys() | cand_text.keys() if src_text.get(m) != cand_text.get(m))
         report["reading_text_changes"] = text_changes
         _require(not text_changes, f"Reading text or block structure changed in: {', '.join(text_changes)}")
+    if preserve_links:
+        link_changes = sorted(m for m in src_links.keys() | cand_links.keys() if src_links.get(m) != cand_links.get(m))
+        report["reading_link_changes"] = link_changes
+        _require(bool(src_links) and bool(cand_links), "No inspectable spine XHTML links")
+        _require(not link_changes, f"Reading links or link targets changed in: {', '.join(link_changes)}")
     if expected_added is not None:
         _require(set(added) == expected_added, f"Added members {added} differ from expected {sorted(expected_added)}")
     if expected_removed is not None:

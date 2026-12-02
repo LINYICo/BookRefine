@@ -74,6 +74,8 @@ Release acceptance runs on Apple Silicon. The full development workflow requires
 
 Ask `$bookrefine` to replace a cover, repair navigation, convert a document, or explain EPUBCheck results. Use the [task guides](bookrefine/SKILL.md#task-guides) for EPUB work. WeChat Reading queries require an [API key](bookrefine/references/weread.md#configure-credentials).
 
+BookRefine keeps the embedded cover unless you request a replacement. Use the [layout check](bookrefine/references/validation.md#apple-books) to sample an EPUB locally with WebKit. The layout check and optional QR review use the macOS Swift toolchain.
+
 ## Development
 
 Use a JDK with `java` and `javac` on `PATH`. With Homebrew OpenJDK, add its `bin` directory. CI uses the SHA-pinned `setup-java` action.

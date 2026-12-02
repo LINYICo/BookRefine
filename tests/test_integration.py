@@ -12,13 +12,15 @@ from zipfile import ZipFile
 
 import pytest
 from bs4 import BeautifulSoup
-from epub_fixtures import DC_NS, NCX_NS, make_bilingual_epub3, make_multichapter_epub2, make_valid_png
+from epub_fixtures import DC_NS, make_bilingual_epub3, make_multichapter_epub2, make_valid_png
 from epublib import EPUB
 from lxml import etree
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 import epub_safe
+from bookrefine.scripts.epub_migrate import EPUB as EPUB_NS
+from bookrefine.scripts.epub_migrate import migrate_epub2
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "bookrefine/scripts"
@@ -289,19 +291,6 @@ def test_epub2_and_epub3_surgical_body_editing_with_bs4_lxml(tmp_path):
 def test_epub2_to_epub_latest_three_stage_migration_and_metadata_edit(tmp_path):
     """Migrate a multi-chapter EPUB 2 by dynamically parsing its NCX and XHTML chapters."""
 
-    def _ncx_points_to_ol(points: list[etree._Element]) -> etree._Element:
-        ol = etree.Element(f"{{{epub_safe.XHTML}}}ol")
-        for pt in points:
-            label = (pt.findtext(f"{{{NCX_NS}}}navLabel/{{{NCX_NS}}}text") or "").strip()
-            content = _find_element(pt, f"{{{NCX_NS}}}content")
-            li = etree.SubElement(ol, f"{{{epub_safe.XHTML}}}li")
-            a = etree.SubElement(li, f"{{{epub_safe.XHTML}}}a", href=content.get("src", ""))
-            a.text = label
-            children = pt.findall(f"{{{NCX_NS}}}navPoint")
-            if children:
-                li.append(_ncx_points_to_ol(children))
-        return ol
-
     root = tmp_path
     src2 = root / "legacy-v2.epub"
     migrated = root / "migrated-latest.epub"
@@ -310,66 +299,8 @@ def test_epub2_to_epub_latest_three_stage_migration_and_metadata_edit(tmp_path):
     src_sha = epub_safe.sha256_file(src2)
     src_summary = _read_opf_summary(src2)
     assert src_summary["version"] == "2.0"
-
-    # Stage 1 -> Stage 2: Dynamically build XHTML5 nav from original NCX and upgrade original XHTML chapters.
-    with ZipFile(src2) as z_in:
-        ncx_root = epub_safe.parse_xml(z_in.read("OEBPS/toc.ncx")).getroot()
-        nav_map = _find_element(ncx_root, f"{{{NCX_NS}}}navMap")
-        epub_ns = "http://www.idpf.org/2007/ops"
-        nav_html = etree.Element(f"{{{epub_safe.XHTML}}}html", nsmap={None: epub_safe.XHTML, "epub": epub_ns})
-        nav_html.set("{http://www.w3.org/XML/1998/namespace}lang", src_summary["language"])
-        head = etree.SubElement(nav_html, f"{{{epub_safe.XHTML}}}head")
-        etree.SubElement(head, f"{{{epub_safe.XHTML}}}meta", charset="utf-8")
-        etree.SubElement(head, f"{{{epub_safe.XHTML}}}title").text = "Contents"
-        body = etree.SubElement(nav_html, f"{{{epub_safe.XHTML}}}body")
-        nav_el = etree.SubElement(body, f"{{{epub_safe.XHTML}}}nav", {f"{{{epub_ns}}}type": "toc"})
-        nav_el.append(_ncx_points_to_ol(nav_map.findall(f"{{{NCX_NS}}}navPoint")))
-        nav_bytes = etree.tostring(nav_html, doctype="<!DOCTYPE html>", xml_declaration=True, encoding="utf-8")
-
-        with ZipFile(migrated, "w") as z_out:
-            for info in z_in.infolist():
-                if info.filename == "mimetype":
-                    z_out.writestr(info, epub_safe.MEDIA_TYPE)
-                elif info.filename == "OEBPS/content.opf":
-                    opf = epub_safe.parse_xml(z_in.read(info))
-                    opf_root = opf.getroot()
-                    opf_root.set("version", "3.0")
-                    meta_el = _find_element(opf_root, f"{{{epub_safe.OPF}}}metadata")
-                    for ident in meta_el.findall(f"{{{DC_NS}}}identifier"):
-                        scheme = ident.attrib.pop(f"{{{epub_safe.OPF}}}scheme", None)
-                        if scheme and ident.get("id"):
-                            ref = etree.SubElement(
-                                meta_el,
-                                f"{{{epub_safe.OPF}}}meta",
-                                refines=f"#{ident.get('id')}",
-                                property="identifier-type",
-                            )
-                            ref.text = scheme
-                    etree.SubElement(
-                        meta_el, f"{{{epub_safe.OPF}}}meta", property="dcterms:modified"
-                    ).text = "2026-11-25T00:00:00Z"
-                    manifest = _find_element(opf_root, f"{{{epub_safe.OPF}}}manifest")
-                    etree.SubElement(
-                        manifest,
-                        f"{{{epub_safe.OPF}}}item",
-                        id="nav",
-                        href="nav.xhtml",
-                        properties="nav",
-                        **{"media-type": "application/xhtml+xml"},
-                    )
-                    for item in manifest:
-                        if item.get("id") == "cov":
-                            item.set("properties", "cover-image")
-                    z_out.writestr(info, etree.tostring(opf, xml_declaration=True, encoding="utf-8"))
-                elif info.filename.endswith(".xhtml"):
-                    ch_tree = epub_safe.parse_xml(z_in.read(info))
-                    ch_bytes = etree.tostring(
-                        ch_tree.getroot(), doctype="<!DOCTYPE html>", xml_declaration=True, encoding="utf-8"
-                    )
-                    z_out.writestr(info, ch_bytes)
-                else:
-                    z_out.writestr(info, z_in.read(info))
-            z_out.writestr("OEBPS/nav.xhtml", nav_bytes)
+    migration = migrate_epub2(src2, migrated, root / "reports")
+    assert migration["reading_text_changes"] == migration["reading_link_changes"] == []
 
     # Verify Original source -> Migrated baseline
     with ZipFile(src2) as z_src:
@@ -384,12 +315,12 @@ def test_epub2_to_epub_latest_three_stage_migration_and_metadata_edit(tmp_path):
         src2,
         migrated,
         expected_changed={"OEBPS/content.opf", "OEBPS/ch1.xhtml", "OEBPS/ch2.xhtml"},
-        expected_added={"OEBPS/nav.xhtml"},
+        expected_added={"OEBPS/bookrefine-nav.xhtml"},
         expected_removed=set(),
         preserve_spine=True,
         preserve_text=True,
     )
-    assert mig_diff["added"] == ["OEBPS/nav.xhtml"]
+    assert mig_diff["added"] == ["OEBPS/bookrefine-nav.xhtml"]
     assert mig_diff["removed"] == []
     with ZipFile(migrated) as zf:
         assert hashlib.sha256(zf.read("OEBPS/cover.png")).hexdigest() == src_cover_sha
@@ -397,8 +328,8 @@ def test_epub2_to_epub_latest_three_stage_migration_and_metadata_edit(tmp_path):
         assert epub_safe.image_dimensions(zf.read("OEBPS/cover.png")) == (20, 30)
 
         # Verify TOC hierarchy and real fragment targets in target XHTML docs.
-        nav_root = epub_safe.parse_xml(zf.read("OEBPS/nav.xhtml")).getroot()
-        toc_nav = nav_root.find(f".//{{{epub_safe.XHTML}}}nav[@{{{epub_ns}}}type='toc']")
+        nav_root = epub_safe.parse_xml(zf.read("OEBPS/bookrefine-nav.xhtml")).getroot()
+        toc_nav = nav_root.find(f".//{{{epub_safe.XHTML}}}nav[@{{{EPUB_NS}}}type='toc']")
         assert toc_nav is not None
         top_lis = toc_nav.findall(f"{{{epub_safe.XHTML}}}ol/{{{epub_safe.XHTML}}}li")
         assert len(top_lis) == 1
@@ -525,7 +456,7 @@ def test_format_conversion_with_ebook_convert_retains_chapters_images_and_text(t
 
     with out_epub.open("rb") as stream, ZipFile(stream) as zf:
         names = epub_safe.check_zip(zf, stream)
-        spines, _, _ = epub_safe._spine_and_docs(zf, names, read_text=True)
+        spines, _, _, _ = epub_safe._spine_and_docs(zf, names, read_text=True, read_links=False)
         spine_members = [m for _, _, seq in spines for m, _ in seq]
         spine_text = "\n".join(BeautifulSoup(zf.read(m), "xml").get_text() for m in spine_members)
         pos1 = spine_text.find("第一段中文正文")
@@ -584,6 +515,10 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
             "bookrefine/scripts/weread/client.py",
             "bookrefine/scripts/weread/cli.py",
             "bookrefine/scripts/epub_safe.py",
+            "bookrefine/scripts/epub_migrate.py",
+            "bookrefine/scripts/epub_preview.swift",
+            "bookrefine/scripts/epub_review.py",
+            "bookrefine/scripts/epub_workflow.py",
         }
         assert names == required
         assert len(files) == len(required)
@@ -718,6 +653,17 @@ with patch.object(client.http.client, "HTTPSConnection") as connect:
         timeout=30,
     )
     assert json.loads(result.stdout) == {"title": "Offline fixture"}
+
+    cover_default = subprocess.run(
+        [str(bin_dir / "python"), "-m", "scripts.epub_workflow", "cover-plan"],
+        cwd=skill_dir,
+        env=standalone_env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert json.loads(cover_default.stdout)["action"] == "keep"
 
     work = root / "work"
     work.mkdir()

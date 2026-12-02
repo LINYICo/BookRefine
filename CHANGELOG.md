@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+## 1.7.6 - 2026-12-02
+
+### Improvements
+
+- Migrate EPUB 2 books to EPUB 3 with EPUBCheck and preservation checks for reading order, text, links, and assets.
+- Check covers and sample reflowable pages in local WebKit at narrow and wide viewport sizes.
+- Compare edition metadata with WeChat Reading and publication records. Keep the current cover by default and search verified editions for a high-resolution cover when a requested WeChat Reading replacement is unsuitable.
+- Report promotional text, distributor links, and optional QR evidence for review before removing content.
+
 ## 1.7.5 - 2026-12-02
 
 ### Improvements

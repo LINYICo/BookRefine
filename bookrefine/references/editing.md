@@ -11,7 +11,7 @@ Use Beautiful Soup only after strict validation. Its lxml XML builder enables re
 ## Targeted edits
 
 - Change only the authorized members and the [EPUB 3 modification timestamp](metadata.md#verify-metadata). Preserve identifiers, rights, language attributes, reading order, links, and notes.
-- When removing a page, update the manifest, spine, navigation, and inbound links. Retain assets referenced by the remaining content.
+- Review the evidence before removing a page. Update the manifest, spine, navigation, and inbound links. Retain assets referenced by the remaining content.
 - Apply the [delivery checks](validation.md#candidate-files-and-delivery) to the staged edit.
 
 ## Conformance repairs
@@ -26,8 +26,21 @@ Keep valid navigation labels such as `aria-label` and `aria-labelledby`. Report 
 
 For a substantive EPUB 2 edit, migrate to the current [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/) unless the user requests EPUB 2 output. Verify a migration baseline before making the requested edit.
 
-- Set the OPF version to `3.0`, write one UTC modification timestamp, and declare navigation and cover resources. Preserve identifiers, reading direction, and accessibility and fixed-layout metadata. Convert legacy metadata attributes to refinements.
-- Preserve the NCX hierarchy and fragment targets in the XHTML navigation document. Retain a useful, valid NCX and keep it synchronized. Repair links and `playOrder` values based on the chapter structure.
-- Update legacy XHTML while preserving text, language, styles, assets, footnotes, MathML, SVG, and media overlays. Stop if migration would lose content or alter protected assets.
+Run from the installed skill directory. Use an unused output file and report directory.
+
+```sh
+.venv/bin/python -m scripts.epub_workflow migrate source.epub baseline.epub --reports migration-reports
+```
+
+The command creates EPUB 3 navigation from the NCX, checks targets, repairs legacy XHTML, and converts OPF metadata. It delivers the baseline after EPUBCheck and comparison of the spine, reading text, links, and member changes. Review reported errors or unsupported structures before attempting targeted repairs. Apply requested changes to the verified baseline.
 
 Compare the source, baseline, and candidate using [three-stage verification](validation.md#three-stage-verification).
+
+## Review advertising
+
+```sh
+.venv/bin/python -m scripts.epub_workflow ads candidate.epub
+.venv/bin/python -m scripts.epub_workflow ads candidate.epub --qr
+```
+
+Review each candidate in context. The report identifies the member, spine position, promotional text, and known distributor domains. Optional Vision review checks referenced JPEG, PNG, and GIF images for QR codes and reports hosts without opening them. Review any images listed as unscanned. A code, link, or phrase alone can occur in legitimate text or illustrations. Remove only confirmed promotions in the requested scope and preserve copyright and attribution.

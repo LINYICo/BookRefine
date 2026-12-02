@@ -26,13 +26,20 @@ For migration, compare the source with the migrated baseline for text, reading o
 
 ## Apple Books
 
-Open only files safe to preview. Check the cover, layout, navigation, links, and footnotes. Embedded covers and interior images have a 5.6-million-pixel limit. Follow the separate storefront cover requirements when applicable. Use VoiceOver to sample reading and navigation when accessibility verification is in scope. Report rendering and assistive-technology results independently of EPUBCheck. [Apple Books Asset Guide](https://help.apple.com/itc/booksassetguide/en.lproj/static.html)
+Run the WebKit layout check on macOS with the Swift toolchain. By default it samples the cover, navigation, and first, middle, and last XHTML spine documents. Use `--member` for a targeted check. Review horizontal overflow, oversized images, failed image loads, and cover height in the JSON output. The checker renders at 390 and 900 pixels wide, disables publication scripts, and blocks external resources.
+
+```sh
+.venv/bin/python -m scripts.epub_workflow layout candidate.epub
+.venv/bin/python -m scripts.epub_workflow layout candidate.epub --member OEBPS/chapter.xhtml
+```
+
+Embedded covers and interior images have a 5.6-million-pixel limit. Follow the separate storefront cover requirements when applicable. Keep images within the viewport and preserve their proportions. In Apple Books, sample the cover, navigation, links, and footnotes when local preview is available. Use VoiceOver when accessibility verification is in scope. Report WebKit, Apple Books, and EPUBCheck results separately. [Apple Books Asset Guide](https://help.apple.com/itc/booksassetguide/en.lproj/static.html)
 
 ## Safety helpers
 
 - Use `check_zip()` to check paths, mimetype, compression, and size bounds. Use `protection_entries()` to detect encryption, rights, and signatures.
 - Use `read_xml_member()` for bounded reads, `parse_xml()` for strict parsing with external resolution disabled, and `package_paths()` for declared OPF paths.
 - Use `replace_members()` to write changed bytes and verify source and candidate digests. It rejects protected books, existing destinations, and empty or byte-identical replacements.
-- Use `compare_epubs()` for member digests and optional reading order and normalized XHTML text checks. Review skipped documents, markup, styles, and rendering independently.
+- Use `compare_epubs()` for member digests and optional reading order, normalized XHTML text, and link and target checks. Review skipped documents, styles, and rendering independently.
 - Use `image_dimensions()` to probe PNG, JPEG, and GIF headers.
 - Use `run_epubcheck()` for a bounded validation run. It caps the report and log at 16 MiB each, cleans up the validator process group, retains the bounded log after failure, and writes JSON only after checking report identity, structure, counts, and exit status.

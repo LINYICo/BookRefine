@@ -2,9 +2,15 @@
 
 ## Verify metadata
 
-Use the publication or an authoritative catalog to verify titles, contributors, publisher, date, language, series, and ISBN. Preserve edition identifiers, the EPUB 2 NCX UID, attributes, refinements, rights, and attribution. A verified print ISBN can go in `dc:source` when the digital edition has none.
+For books listed in WeChat Reading, start with its [search and book details](weread.md#query-the-gateway). Verify the edition against the copyright page and use a publisher or library catalog to resolve discrepancies. Preserve edition identifiers, the EPUB 2 NCX UID, attributes, refinements, rights, and attribution. A verified print ISBN can go in `dc:source` when the digital edition has none.
 
 For an EPUB 3 edit, update one unrefined `dcterms:modified` timestamp in UTC (`YYYY-MM-DDThh:mm:ssZ`). Add it if absent. Ask for authorization before resolving duplicate entries or ambiguous metadata.
+
+Save the verified WeChat Reading book details and a publication record locally. Use the verified ISBN-13 and the fields `title`, `author`, `translator`, `publisher`, and `publishTime` where available. Review differences in the report before transferring fields to the OPF. Keep dates for different editions in their original contexts.
+
+```sh
+.venv/bin/python -m scripts.epub_workflow metadata --isbn "$isbn" --weread weread.json --publication publication.json
+```
 
 ## Inspect metadata
 
@@ -20,6 +26,8 @@ with EPUB("candidate.epub", generator_tag=False) as book:
 Use `book.write()` when structural work permits reserializing the package. Use member replacement for targeted OPF or cover edits.
 
 ## Edit a title
+
+For a title cleanup, use only the verified book name in the filename and `dc:title`. Remove appended author names, edition and series labels, retailer copy, and download-site tags. Keep verified contributors and edition information in their dedicated fields or in the publication.
 
 Use this example for one EPUB 3 package with at most one title. For multiple titles, identify the intended title through OPF refinements and confirm it with the user. For a substantive EPUB 2 edit, [migrate first](editing.md#migrate-epub-2).
 
@@ -79,4 +87,16 @@ def edit_title(src: Path, out: Path, verified_title: str) -> bool:
 
 ## Replace a cover
 
-Verify the edition, media type, and image dimensions. To replace the current cover, update the existing member. For a new asset, update the manifest and cover XHTML, check for duplicate `cover-image` properties, and preserve resources referenced elsewhere. Verify reading order and conformance. Follow the [Apple Books image requirements](validation.md#apple-books) when applicable.
+Keep the embedded cover by default. Search for a cover only when the user requests a replacement.
+
+1. Match the ISBN, author, publisher, and edition against the copyright page and WeChat Reading book details. Open the cover URL from the matched API result and inspect the native image.
+2. If WeChat Reading lacks a verified high-resolution cover, search the web with the book title, ISBN, and edition. Prefer the publisher or an authorized retailer. Open the catalog page and check its edition details. Use the full-size image and visually verify the front cover, edition marks, and artwork against the publication or an authoritative catalog. Keep the embedded cover if no suitable image can be verified.
+3. Record each local candidate in a JSON array with `source` (`weread` or `search`), `isbn`, `catalog` (HTTPS), `image` (local path), and `edition_verified` (true after visual verification). The selector requires a native short side of at least 1,400 pixels and a maximum of 5.6 million pixels. Avoid upscaling, watermarks, mockups, and mismatched editions.
+
+```sh
+.venv/bin/python -m scripts.epub_workflow cover-plan --replace --isbn "$isbn" --evidence covers.json
+.venv/bin/python -m scripts.epub_workflow replace-cover baseline.epub candidate.epub \
+  --isbn "$isbn" --evidence covers.json --reports cover-reports
+```
+
+When the plan returns `search`, perform step 2 and rerun it with the verified search candidates. The replacement command updates the declared embedded cover and checks that it matches the existing media type. For a format change, update the manifest and cover XHTML, preserve resources referenced elsewhere, and verify reading order and conformance. Follow the [Apple Books image requirements](validation.md#apple-books).
