@@ -1,34 +1,33 @@
 # EPUB editing and migration
 
-Use lxml for targeted XML edits, Beautiful Soup with the lxml XML parser for XHTML queries, and epublib when rebuilding the manifest or navigation. Edit individual XHTML text nodes to preserve inline markup.
+Use lxml for targeted XML edits, Beautiful Soup with the lxml XML parser for XHTML queries, and epublib for structural changes. Edit individual text nodes to preserve inline markup.
 
 ## Parser safety
 
-Check the archive and read untrusted XML through `read_xml_member()` and `parse_xml()`. These helpers bound XML size and disable DTD loading, entity resolution, network access, and recovery. Stop an edit if it depends on an unresolved entity.
+Check the archive and use `read_xml_member()` and `parse_xml()` for untrusted XML. These helpers bound reads and use a strict parser with external resolution disabled. Stop an edit that depends on an unresolved entity.
 
-Use Beautiful Soup for markup that has passed those checks. Its lxml builder uses recovery, and epublib selects that builder internally for XML resources without exposing per-parser settings on `EPUB()`. For untrusted publications, use epublib only on a checked working copy in a process with restricted file and network access. Keep untrusted markup out of downstream parsers if those safeguards are unavailable. [lxml parser options](https://lxml.de/parsing.html#parser-options) · [epublib source](https://gitlab.com/joaoseckler/epublib)
+Use Beautiful Soup only after strict validation. Its lxml XML builder enables recovery. epublib uses that builder internally and exposes no parser options on `EPUB()`. For an untrusted publication, use epublib only on a checked copy with file and network access restricted. Stop if those safeguards are unavailable. [lxml parser options](https://lxml.de/parsing.html#parser-options) · [epublib source](https://gitlab.com/joaoseckler/epublib)
 
 ## Targeted edits
 
-- Inspect the container and protection entries. Compare requested values, markup, or assets with the source before serializing. Stop unchanged routine edits before migration, validation, or packaging.
-- Modify only authorized members and the [EPUB 3 modification timestamp](metadata.md#verify-metadata). Preserve identifiers, rights, language attributes, reading order, links, notes, and unrelated assets.
-- If a requested edit removes a page, update the manifest, spine, navigation, and inbound links. Keep images and fonts that retained content references.
-- Apply the [delivery checks](validation.md#candidate-files-and-delivery).
+- Change only the authorized members and the [EPUB 3 modification timestamp](metadata.md#verify-metadata). Preserve identifiers, rights, language attributes, reading order, links, and notes.
+- When removing a page, update the manifest, spine, navigation, and inbound links. Retain assets referenced by the remaining content.
+- Apply the [delivery checks](validation.md#candidate-files-and-delivery) to the staged edit.
 
 ## Conformance repairs
 
-Run a baseline check before repair, optimization, or migration. Use diagnostic locations and the applicable specification to distinguish publication defects from validator defects. If no safe or authorized change is available, retain the source and report the findings.
+Validate the source before repair, optimization, or migration. Use the diagnostic locations and the applicable specification to identify the defect. Preserve the source and report the finding when a safe repair is unavailable.
 
-Repair dangling OPF `refines` references by choosing the verified target for the same entity or restoring verified missing metadata. Preserve the current edition's attribution and publication details.
+Repair a dangling OPF `refines` reference by choosing the verified target for the same entity or restoring verified missing metadata. Preserve edition attribution and publication details.
 
-Keep valid `aria-label` and `aria-labelledby` attributes on EPUB navigation. Retain the raw report and explain confirmed validator defects. A temporary workaround requires explicit user approval and evidence that names, roles, content, and navigation remain usable. [ARIA in HTML](https://www.w3.org/TR/html-aria/#el-nav) · [EPUBCheck #1726](https://github.com/w3c/epubcheck/issues/1726)
+Keep valid navigation labels such as `aria-label` and `aria-labelledby`. Report confirmed validator defects alongside the raw diagnostics. Get explicit approval for a temporary workaround and verify that accessible names, roles, content, and navigation remain usable. [ARIA in HTML](https://www.w3.org/TR/html-aria/#el-nav) · [EPUBCheck navigation finding](https://github.com/w3c/epubcheck/issues/1726)
 
 ## Migrate EPUB 2
 
-Migrate substantive EPUB 2 edits to the latest formal W3C EPUB Recommendation unless the user requests EPUB 2 output. Prepare and verify a migration baseline before applying the requested edit. [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/)
+For a substantive EPUB 2 edit, migrate to the current [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/) unless the user requests EPUB 2 output. Verify a migration baseline before making the requested edit.
 
-- **Package**. EPUB 3 packages declare OPF `version="3.0"`, including under EPUB 3.3. Write one UTC modification timestamp. Preserve identifiers, reading direction, and accessibility and fixed-layout metadata. Convert obsolete metadata attributes to refinements and declare navigation and cover resources.
-- **Navigation**. Preserve NCX hierarchy and fragment targets in the XHTML navigation document. Retain valid NCX when useful and keep it synchronized. Repair invalid links and `playOrder` values based on chapter semantics.
-- **Content**. Update legacy XHTML where needed. Preserve text, language, styles, assets, footnotes, MathML, SVG, and media overlays. Stop if migration would lose content or touch protected assets.
+- Set the OPF version to `3.0`, write one UTC modification timestamp, and declare navigation and cover resources. Preserve identifiers, reading direction, and accessibility and fixed-layout metadata. Convert legacy metadata attributes to refinements.
+- Preserve the NCX hierarchy and fragment targets in the XHTML navigation document. Retain a useful, valid NCX and keep it synchronized. Repair links and `playOrder` values based on the chapter structure.
+- Update legacy XHTML while preserving text, language, styles, assets, footnotes, MathML, SVG, and media overlays. Stop if migration would lose content or alter protected assets.
 
-Follow the [three-stage verification](validation.md#three-stage-verification) for the original, migrated baseline, and edited candidate.
+Compare the source, baseline, and candidate using [three-stage verification](validation.md#three-stage-verification).

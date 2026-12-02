@@ -1,25 +1,34 @@
-# Releases
+# Changelog
+
+## Unreleased
+
+## 1.7.4 - 2026-12-02
+
+### Improvements
+
+- Rewrite the README and task guides, and use one changelog for GitHub releases and Linear updates.
+- Run the Latest dependency audit during release CI and cover release selection, version differences, and network errors with offline tests.
+
+### Fixes
+
+- Read the runtime Python range from `pyproject.toml` and declare `packaging` as a direct development dependency.
 
 ## 1.7.3 - 2026-12-02
 
-### Documentation
+### Improvements
 
 - Explain which tools Homebrew and uv manage, when a JDK is needed, and how to install the skill on a supported macOS runtime.
 - Document targeted tests, snapshot acceptance, and the release workflow.
-
-### Verification
 
 - Compare direct dependencies with stable PyPI releases in scheduled CI and show uv diagnostics for version gaps.
 - Pass the snapshot ZIP explicitly to pytest release acceptance. Exercise scratch cleanup and artifact handling after a failed check.
 
 ## 1.7.2 - 2026-12-02
 
-### Development
+### Improvements
 
 - Manage Ruff, ty, pytest, and Shuck in the uv project environment. Run the same lint, formatting, type, shell, and integration checks locally and in CI.
 - Migrate the unittest suite to pytest and collect EPUB, ZIP, validator, and WeChat Reading parameter cases individually.
-
-### Release verification
 
 - Check the archive against the Skill file list and verify the installed runtime dependency set in a clean installation.
 - Exercise EPUB editing, validation, conversion, and the WeChat Reading CLI from the extracted release.

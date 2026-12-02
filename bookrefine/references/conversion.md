@@ -1,8 +1,8 @@
 # Format conversion
 
-Inspect the input type, size, encoding, and local references. For EPUB inputs, apply the [container and protection checks](validation.md#safety-helpers). Run `ebook-convert` from the prepared skill environment. For untrusted inputs, require restricted file and network access and block scripts and remote resources.
+Identify the input format, size, encoding, and local references. For an EPUB input, apply the [container and protection checks](validation.md#safety-helpers). Require file and network isolation for untrusted inputs, with embedded scripts and remote resources blocked.
 
-Stage the output in a [private directory](validation.md#candidate-files-and-delivery). Check format-specific options before converting.
+Use `ebook-convert` from the skill's environment. Review the options for the input and output formats. Write the output to a [private staging directory](validation.md#candidate-files-and-delivery).
 
 ```sh
 /abs/path/to/bookrefine/.venv/bin/ebook-convert input.ext output.ext -h
@@ -12,10 +12,10 @@ Stage the output in a [private directory](validation.md#candidate-files-and-deli
 
 ## Convert to EPUB
 
-Use EPUB 3 and follow the [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/). Supply verified `--title`, `--authors`, and `--language` when needed. Check that the saved OPF version, title, and language match the intended output. Restore verified language tags if the converter shortens them or writes a process locale. Use `und` when the language is unknown.
+Target the [W3C EPUB Recommendation](https://www.w3.org/TR/epub/latest/). Set `--title`, `--authors`, and `--language` when verified metadata is available. Check the saved OPF version and metadata. Restore verified language tags altered during conversion, and use `und` when the language is unknown.
 
-Verify reading order, body text, navigation, images, and metadata. Apply the [zero-diagnostic delivery rule](validation.md#epubcheck) when the source is another format. Repair confirmed issues surgically and rerun verification.
+Check the text, reading order, navigation, and images. For a new EPUB without an EPUB baseline, apply the [zero-diagnostic delivery rule](validation.md#epubcheck). Repair verified conversion defects and repeat the checks.
 
-## Convert to another format
+## Convert from EPUB
 
-Convert directly to the target, then verify its content and structure with format-appropriate tools. Report any losses in styling, images, or footnote semantics.
+Convert directly to the requested format. Compare the output with the source using tools suited to the target format. Report any losses in layout, images, or footnote semantics.

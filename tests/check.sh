@@ -70,13 +70,17 @@ version=$("$python" -I -c 'import tomllib; from pathlib import Path; print(tomll
 grep -Fxq "  version: \"$version\"" bookrefine/SKILL.md
 awk -v heading="## $version - " '
   /^## / {
-    if (found || index($0, heading) != 1) exit
+    if (!unreleased && $0 == "## Unreleased") {
+      unreleased = 1
+      next
+    }
+    if (found || !unreleased || index($0, heading) != 1) exit
     found = 1
     next
   }
   found { print }
   END { if (!found) exit 1 }
-' RELEASES.md >release-notes.md
+' CHANGELOG.md >release-notes.md
 {
   echo "Source: $source"
   echo "Version: $version"

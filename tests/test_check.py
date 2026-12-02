@@ -15,7 +15,7 @@ RELEASE_FILES = ("BookRefine.zip", "BookRefine.zip.sha256", "release-environment
 def snapshot(tmp_path):
     repo = tmp_path / "repo"
     subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
-    for relative in (CHECK_SCRIPT, "LICENSE", "RELEASES.md", "bookrefine/pyproject.toml", "bookrefine/SKILL.md"):
+    for relative in (CHECK_SCRIPT, "LICENSE", "CHANGELOG.md", "bookrefine/pyproject.toml", "bookrefine/SKILL.md"):
         target = repo / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO_ROOT / relative, target)

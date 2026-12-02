@@ -2,16 +2,19 @@
 
 ## Candidate files and delivery
 
-1. Choose an unused destination. Record the source SHA-256 and stage the candidate and reports in a private `TemporaryDirectory` under the destination's parent.
-2. Check the expected changes, source digest, and applicable EPUBCheck results. Publish the verified regular file with `os.link(candidate, destination)`. Report a blocker if the destination exists, including a dangling symlink, or if the filesystem lacks hard-link support.
-3. Preserve requested reports and let the staging directory remove temporary files.
+1. Choose an unused destination. Record the source SHA-256 and create a private `TemporaryDirectory` beside the destination for the candidate and reports.
+2. Verify the authorized changes, source digest, and applicable EPUBCheck results. Deliver the verified regular file with `os.link(candidate, destination)`. Stop if the destination exists, including a dangling symlink, or the filesystem lacks hard-link support.
+3. Save requested reports before the staging directory is removed.
 
 ## EPUBCheck
 
-- Use the latest stable EPUBCheck. Skip checks for routine inspection and no-op edits unless requested. For a changed EPUB, validate the source and candidate with the same EPUBCheck version and fresh report paths. Reuse an existing source report only when the source bytes and validator version match.
-- Use `assert_no_new_diagnostics(before, after)` to reject new fatal errors, errors, warnings, and extra occurrences. Explain confirmed validator defects separately from unresolved publication errors. Obtain acceptance for residual findings in targeted delivery.
-- Require a complete run with **zero fatal errors, zero errors, and zero warnings** for full conformance claims or delivery of a new EPUB without an EPUB baseline. If the run fails or is incomplete, report the findings and withhold the candidate.
-- Keep the raw report. A missing, malformed, or oversized report is incomplete. Use jq to retain the diagnostic ID, severity, message, and all locations.
+Use the latest stable EPUBCheck. Skip validation for inspection or an unchanged edit unless requested. For a changed EPUB, check the source and candidate with the same validator version and fresh report paths. Reuse a source report only if the source bytes and validator version match.
+
+Use `assert_no_new_diagnostics(before, after)` to reject new fatal errors, errors, warnings, or additional occurrences. Identify unresolved publication errors and confirmed validator defects in the report. Obtain approval for residual findings before delivering a targeted edit.
+
+Require a complete run with zero fatal errors, errors, and warnings to claim conformance or deliver a new EPUB without an EPUB baseline. Withhold the candidate if this rule fails. A missing, malformed, or oversized report is incomplete.
+
+Keep the raw JSON. Extract diagnostic IDs, severities, messages, and locations with jq.
 
 ```sh
 jq -c '.messages[] | select(.severity | IN("FATAL", "ERROR", "WARNING")) | {ID, severity, message, locations}' report.json
@@ -19,17 +22,17 @@ jq -c '.messages[] | select(.severity | IN("FATAL", "ERROR", "WARNING")) | {ID, 
 
 ## Three-stage verification
 
-For migration, keep the source, migrated baseline, and edited candidate. Compare the source and baseline for text, spine order, metadata, assets, and navigation. Then compare the baseline and candidate for the exact authorized changes, including the OPF timestamp. For direct edits, compare the source and candidate.
+For migration, compare the source with the migrated baseline for text, reading order, metadata, assets, and navigation. Compare the baseline with the candidate for the exact authorized changes, including the OPF timestamp. For a direct edit, compare the source with the candidate.
 
 ## Apple Books
 
-Check the cover, layout, navigation, links, and footnotes as applicable. Embedded covers and interior images each have a 5.6-million-pixel limit. Storefront covers have separate requirements. Open only files safe to preview. Sample reading and navigation with VoiceOver when accessibility verification is in scope. Report rendering and assistive-technology results separately from EPUBCheck. [Apple Books Asset Guide](https://help.apple.com/itc/booksassetguide/en.lproj/static.html)
+Open only files safe to preview. Check the cover, layout, navigation, links, and footnotes. Embedded covers and interior images have a 5.6-million-pixel limit. Follow the separate storefront cover requirements when applicable. Use VoiceOver to sample reading and navigation when accessibility verification is in scope. Report rendering and assistive-technology results independently of EPUBCheck. [Apple Books Asset Guide](https://help.apple.com/itc/booksassetguide/en.lproj/static.html)
 
 ## Safety helpers
 
-- `check_zip()` checks the EPUB mimetype, paths, compression, and size bounds. `protection_entries()` identifies encryption, rights, and signatures.
-- `read_xml_member()` bounds reads. `parse_xml()` disables external resolution. `package_paths()` lists declared OPF paths in order.
-- `replace_members()` rejects protected EPUBs, existing destinations, empty edits, and byte-identical replacements. It verifies source and output digests before publishing.
-- `compare_epubs()` checks member digests and can verify spine order and normalized XHTML spine text. Inspect skipped documents, markup, styles, and rendering separately.
-- `image_dimensions()` probes PNG, JPEG, and GIF headers.
-- `run_epubcheck()` caps both report and log at 16 MiB and cleans up the validator process group. It retains the bounded log after failure and writes the requested JSON only after verifying identity, structure, counts, and exit status.
+- Use `check_zip()` to check paths, mimetype, compression, and size bounds. Use `protection_entries()` to detect encryption, rights, and signatures.
+- Use `read_xml_member()` for bounded reads, `parse_xml()` for strict parsing with external resolution disabled, and `package_paths()` for declared OPF paths.
+- Use `replace_members()` to write changed bytes and verify source and candidate digests. It rejects protected books, existing destinations, and empty or byte-identical replacements.
+- Use `compare_epubs()` for member digests and optional reading order and normalized XHTML text checks. Review skipped documents, markup, styles, and rendering independently.
+- Use `image_dimensions()` to probe PNG, JPEG, and GIF headers.
+- Use `run_epubcheck()` for a bounded validation run. It caps the report and log at 16 MiB each, cleans up the validator process group, retains the bounded log after failure, and writes JSON only after checking report identity, structure, counts, and exit status.

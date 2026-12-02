@@ -2,13 +2,13 @@
 
 ## Verify metadata
 
-Verify title, contributors, publisher, date, language, series, and ISBN against the publication or an authoritative catalog. Add only verified values. Keep the primary EPUB identifier and EPUB 2 NCX UID stable. Preserve existing IDs, attributes, refinements, dates, rights, and attribution unless the user authorizes a verified correction. A verified print ISBN can go in `dc:source` when the digital edition has none.
+Use the publication or an authoritative catalog to verify titles, contributors, publisher, date, language, series, and ISBN. Preserve edition identifiers, the EPUB 2 NCX UID, attributes, refinements, rights, and attribution. A verified print ISBN can go in `dc:source` when the digital edition has none.
 
-For an actual EPUB 3 change, update one unrefined `dcterms:modified` value in UTC (`YYYY-MM-DDThh:mm:ssZ`). Add it if missing. Ask for authorization before resolving duplicate or ambiguous metadata.
+For an EPUB 3 edit, update one unrefined `dcterms:modified` timestamp in UTC (`YYYY-MM-DDThh:mm:ssZ`). Add it if absent. Ask for authorization before resolving duplicate entries or ambiguous metadata.
 
 ## Inspect metadata
 
-Inspect untrusted metadata with `check_zip()`, `package_paths()`, and the [bounded XML helpers](validation.md#safety-helpers). The following epublib example assumes a checked working copy and the [parser safeguards](editing.md#parser-safety).
+For untrusted books, check the container with `check_zip()` and inspect the OPF with `package_paths()` and the [bounded XML helpers](validation.md#safety-helpers). Use epublib only with the [parser safeguards](editing.md#parser-safety).
 
 ```python
 from epublib import EPUB
@@ -17,11 +17,13 @@ with EPUB("candidate.epub", generator_tag=False) as book:
     print(book.metadata.title, book.metadata.language, book.metadata.identifier)
 ```
 
-Use `book.write()` for structural work when reserializing the container is acceptable. For a targeted OPF or existing cover change, use surgical replacement.
+Use `book.write()` when structural work permits reserializing the package. Use member replacement for targeted OPF or cover edits.
 
 ## Edit a title
 
-Use the example for a single EPUB 3 package with at most one title. For multiple titles, use verified OPF refinements to identify the intended title and confirm the target with the user before editing. For a substantive EPUB 2 edit, [migrate first](editing.md#migrate-epub-2). Pass an unused staged path as `out`. The function returns `False` if the title already matches or `True` after a verified member edit. Apply the [delivery checks](validation.md#candidate-files-and-delivery) to the staged result.
+Use this example for one EPUB 3 package with at most one title. For multiple titles, identify the intended title through OPF refinements and confirm it with the user. For a substantive EPUB 2 edit, [migrate first](editing.md#migrate-epub-2).
+
+Pass an unused staged path to `out`. The helper returns `False` for a matching title and `True` after a verified edit. Follow the [delivery checks](validation.md#candidate-files-and-delivery) before delivering the candidate.
 
 ```python
 import sys
@@ -77,4 +79,4 @@ def edit_title(src: Path, out: Path, verified_title: str) -> bool:
 
 ## Replace a cover
 
-Verify the edition and image dimensions. Replace an existing asset surgically. For a new asset, update the manifest and cover XHTML, check for duplicate `cover-image` properties, and retain resources that other pages reference. Verify media type, reading order, and conformance. See [Apple Books requirements](validation.md#apple-books) when applicable.
+Verify the edition, media type, and image dimensions. To replace the current cover, update the existing member. For a new asset, update the manifest and cover XHTML, check for duplicate `cover-image` properties, and preserve resources referenced elsewhere. Verify reading order and conformance. Follow the [Apple Books image requirements](validation.md#apple-books) when applicable.
