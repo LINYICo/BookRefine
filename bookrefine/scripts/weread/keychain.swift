@@ -26,29 +26,32 @@ func storeKey(_ data: Data) -> Bool {
 
 @MainActor
 final class KeyEntry: NSObject {
-    let field = NSSecureTextField(frame: .zero)
-    let feedback = NSTextField(wrappingLabelWithString: "")
-    let chinese = Locale.preferredLanguages.first?.hasPrefix("zh") == true
+    private let field = NSSecureTextField(frame: .zero)
+    private let feedback = NSTextField(wrappingLabelWithString: "")
+    private let chinese = Locale.preferredLanguages.first?.hasPrefix("zh") == true
 
-    func text(_ english: String, _ simplifiedChinese: String) -> String {
+    private func text(_ english: String, _ simplifiedChinese: String) -> String {
         chinese ? simplifiedChinese : english
     }
 
-    var descriptionText: String {
+    private var descriptionText: String {
         text(
             "Save your API key in macOS Keychain to enable WeChat Reading search.",
             "将 API Key 保存到 macOS 钥匙串，即可启用微信读书搜索。"
         )
     }
 
-    func showFeedback(_ message: String) {
+    private func showFeedback(_ message: String) {
+        guard feedback.stringValue != message else { return }
         feedback.stringValue = message
-        if let window = feedback.window, let content = window.contentView {
-            window.setContentSize(content.fittingSize)
+        guard let window = feedback.window, let content = window.contentView else { return }
+        let size = content.fittingSize
+        if content.frame.size != size {
+            window.setContentSize(size)
         }
     }
 
-    @objc func pasteKey(_ sender: Any?) {
+    @objc private func pasteKey(_ sender: Any?) {
         guard let pasted = NSPasteboard.general.string(forType: .string) else {
             showFeedback(text("The clipboard has no text to paste.", "剪贴板中没有可粘贴的文本。"))
             return
@@ -65,7 +68,7 @@ final class KeyEntry: NSObject {
         showFeedback(descriptionText)
     }
 
-    @objc func saveKey(_ sender: Any?) {
+    @objc private func saveKey(_ sender: Any?) {
         let data = Data((field.currentEditor()?.string ?? field.stringValue).utf8)
         guard validKey(data) else {
             showFeedback(text("Enter an API key that starts with wrk-.", "请输入以 wrk- 开头的 API Key。"))
@@ -82,14 +85,22 @@ final class KeyEntry: NSObject {
         NSApplication.shared.stopModal(withCode: .OK)
     }
 
-    @objc func cancel(_ sender: Any?) {
+    @objc private func cancel(_ sender: Any?) {
         NSApplication.shared.stopModal(withCode: .cancel)
     }
 
-    func run() -> Int32 {
-        let app = NSApplication.shared
-        guard app.setActivationPolicy(.regular) else { return 1 }
-        app.finishLaunching()
+    private func installEditMenu(on app: NSApplication) {
+        let edit = NSMenu(title: text("Edit", "编辑"))
+        let paste = edit.addItem(withTitle: text("Paste", "粘贴"), action: #selector(pasteKey(_:)), keyEquivalent: "v")
+        paste.target = self
+        let mainMenu = NSMenu()
+        let editItem = NSMenuItem()
+        mainMenu.addItem(editItem)
+        mainMenu.setSubmenu(edit, for: editItem)
+        app.mainMenu = mainMenu
+    }
+
+    private func makePanel() -> NSPanel {
         let width: CGFloat = 408
         let horizontalInset: CGFloat = 24
         let verticalInset: CGFloat = 20
@@ -114,14 +125,6 @@ final class KeyEntry: NSObject {
 
         field.placeholderString = "wrk-…"
         field.setAccessibilityLabel(text("WeChat Reading API key", "微信读书 API Key"))
-        let edit = NSMenu(title: text("Edit", "编辑"))
-        let paste = edit.addItem(withTitle: text("Paste", "粘贴"), action: #selector(pasteKey(_:)), keyEquivalent: "v")
-        paste.target = self
-        let mainMenu = NSMenu()
-        let editItem = NSMenuItem()
-        mainMenu.addItem(editItem)
-        mainMenu.setSubmenu(edit, for: editItem)
-        app.mainMenu = mainMenu
         let dismiss = NSButton(title: text("Cancel", "取消"), target: self, action: #selector(cancel(_:)))
         dismiss.keyEquivalent = "\u{1b}"
         let save = NSButton(title: text("Save Key", "保存密钥"), target: self, action: #selector(saveKey(_:)))
@@ -154,6 +157,15 @@ final class KeyEntry: NSObject {
         ])
         showFeedback(descriptionText)
         window.initialFirstResponder = field
+        return window
+    }
+
+    func run() -> Int32 {
+        let app = NSApplication.shared
+        guard app.setActivationPolicy(.regular) else { return 1 }
+        app.finishLaunching()
+        let window = makePanel()
+        installEditMenu(on: app)
         window.center()
         app.activate()
         let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
