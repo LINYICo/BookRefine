@@ -194,3 +194,51 @@ def test_native_report_does_not_use_framework_stdout(tmp_path, monkeypatch):
 def test_native_report_rejects_malformed_measurements(mode, records, types, members):
     with pytest.raises(ValueError, match="Native|native"):
         validate_native_report(mode, records, types, members)
+
+
+def test_missing_manifest_document_is_reported_without_rendering(tmp_path, monkeypatch):
+    raw = tmp_path / "raw.epub"
+    source = tmp_path / "missing.epub"
+    make_bilingual_epub3(raw)
+    amend_book(
+        raw,
+        source,
+        manifest='<item id="missing" href="missing.xhtml" media-type="application/xhtml+xml"/>',
+    )
+    monkeypatch.setattr("bookrefine.scripts.epub_review.run_native", lambda *args: [])
+    result = check_layout(source, ["OPS/missing.xhtml"])
+    assert result["status"] == "incomplete"
+    assert "OPS/missing.xhtml" in result["unavailable_members"]
+
+
+def test_non_xhtml_spine_is_not_reported_as_complete(tmp_path, monkeypatch):
+    raw = tmp_path / "raw.epub"
+    source = tmp_path / "unsupported.epub"
+    make_bilingual_epub3(raw)
+    with ZipFile(raw) as archive:
+        opf = archive.read("OPS/package.opf")
+    opf = opf.replace(b"</spine>", b'<itemref idref="fig"/></spine>')
+    epub_safe.replace_members(raw, source, {"OPS/package.opf": opf})
+    def fake_native(mode, stage, types, *members):
+        if mode == "raster":
+            return []
+        return [
+            {
+                "member": member,
+                "width": width,
+                "viewport_width": width,
+                "content_width": width,
+                "viewport_height": 780,
+                "content_height": 780,
+                "viewport_escapes": False,
+                "images": [],
+            }
+            for member in members
+            for width in (390, 900)
+        ]
+
+    monkeypatch.setattr("bookrefine.scripts.epub_review.run_native", fake_native)
+    result = check_layout(source, ["OPS/ch1.xhtml"])
+    assert len(result["checks"]) == 2
+    assert result["status"] == "incomplete"
+    assert result["unsupported_spine_ids"] == ["fig"]

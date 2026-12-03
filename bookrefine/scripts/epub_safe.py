@@ -202,7 +202,11 @@ def check_zip(archive: ZipFile, stream) -> set[str]:
         _require(info.orig_filename == name and safe_member(name), f"Unsafe ZIP path: {name!r}")
         _require(name not in names, f"Duplicate ZIP entry: {name}")
         _require(not (info.flag_bits & 1), f"Encrypted ZIP entry: {name}")
-        _require(not stat.S_ISLNK(info.external_attr >> 16), f"ZIP symlink: {name}")
+        mode = stat.S_IFMT(info.external_attr >> 16)
+        _require(mode != stat.S_IFLNK, f"ZIP symlink: {name}")
+        _require(mode in {0, stat.S_IFREG, stat.S_IFDIR}, f"Unsupported ZIP entry type: {name}")
+        _require(not info.is_dir() or info.file_size == 0, f"ZIP directory contains data: {name}")
+        _require(mode != stat.S_IFDIR or info.is_dir(), f"ZIP directory has no trailing slash: {name}")
         _require(info.compress_type in {ZIP_STORED, ZIP_DEFLATED}, f"Unsupported ZIP compression: {name}")
         _require(info.file_size <= LIMIT_MEMBER, f"ZIP entry exceeds size limit: {name}")
         total_size += info.file_size
@@ -458,7 +462,10 @@ def _replace_members(
         source_digest = file_digest(stream, "sha256").hexdigest()
         names = check_zip(archive, stream)
         for name, data in additions.items():
-            _require(safe_member(name) and not name.endswith("/") and name not in names, f"Invalid new member: {name}")
+            _require(
+                safe_member(name) and not name.endswith("/") and name not in names and name not in PROTECTION,
+                f"Invalid new member: {name}",
+            )
             _require(len(data) <= LIMIT_MEMBER, f"New member exceeds size limit: {name}")
         added = {name: sha256(data).hexdigest() for name, data in additions.items()}
         protected = protection_entries(names)
@@ -542,6 +549,7 @@ def compare_epubs(
     for index, path in enumerate((source, candidate)):
         fingerprint = _verified[index] if _verified is not None else None
         with path.open("rb") as stream, ZipFile(stream) as archive:
+            initial = os.fstat(stream.fileno())
             names = check_zip(archive, stream)
             members = fingerprint.members if fingerprint is not None else archive_hashes(archive)
             spines, texts, links, skipped = (
@@ -549,7 +557,14 @@ def compare_epubs(
                 if preserve_spine or preserve_text or preserve_links
                 else ([], {}, {}, [])
             )
-        digest = sha256_file(path)
+            stream.seek(0)
+            digest = file_digest(stream, "sha256").hexdigest()
+            final = path.stat()
+            _require(
+                (initial.st_dev, initial.st_ino, initial.st_size, initial.st_mtime_ns, initial.st_ctime_ns)
+                == (final.st_dev, final.st_ino, final.st_size, final.st_mtime_ns, final.st_ctime_ns),
+                "EPUB changed during comparison",
+            )
         if fingerprint is not None:
             _require(digest == fingerprint.digest, "EPUB changed after member verification")
         snapshots.append((digest, members, spines, texts, links, skipped))

@@ -16,7 +16,7 @@ case "get":
     var result: CFTypeRef?
     let status = SecItemCopyMatching(lookup as CFDictionary, &result)
     if status == errSecItemNotFound { exit(3) }
-    guard status == errSecSuccess, let data = result as? Data else { exit(1) }
+    guard status == errSecSuccess, let data = result as? Data, (5...4096).contains(data.count) else { exit(1) }
     do { try FileHandle.standardOutput.write(contentsOf: data) } catch { exit(1) }
 case "set":
     var data = Data()

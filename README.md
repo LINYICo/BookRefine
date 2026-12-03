@@ -87,7 +87,7 @@ sh tests/check.sh
 sh tests/check.sh "$(git write-tree)"
 ```
 
-Acceptance resolves current compatible stable dependencies, checks environment consistency, runs Ruff, ty, Swift type checking, regression tests, and standalone ZIP installation. Set `BOOKREFINE_AUDIT_SECURITY=1` to include the uv security audit.
+Acceptance resolves current compatible stable dependencies, checks environment consistency, runs Ruff, ty, Swift type checking, regression tests, and standalone ZIP installation. Run acceptance against the current commit before relying on native workflows. Native rendering and Keychain access depend on the local macOS environment. Set `BOOKREFINE_AUDIT_SECURITY=1` to include the uv security audit.
 
 Follow [WRITING.md](WRITING.md). For an authorized release, update the version declarations and [Changelog](CHANGELOG.md), then push a `Release vX.Y.Z` commit. The release workflow publishes the tested ZIP.
 

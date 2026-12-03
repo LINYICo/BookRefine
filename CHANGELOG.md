@@ -14,6 +14,7 @@
 - Reuse verified EPUB member digests and avoid repeated cover reads.
 - Compile native helpers from source snapshots and cache them by source and toolchain fingerprints.
 - Reuse toolchain discovery within a process and delegate dependency resolution and consistency checks to uv.
+- Preserve a completed native cache entry during concurrent builds.
 
 ### Fixes
 
@@ -22,10 +23,13 @@
 - Distinguish cover-only pages from chapters containing cover artwork, and wait for fonts before measuring layout.
 - Allow undisplayed window creation for native previews and report timed-out measurements as incomplete.
 - Read complete bounded credential input and use throwing Foundation file APIs.
+- Report bounded compiler errors, missing preview resources, and unsupported spine entries.
+- Reject duplicate manifest identifiers and archive changes during comparison.
 
 ### Security
 
 - Restrict preview requests to declared local resources and remove injected credentials from native subprocess environments.
+- Reject special ZIP entries, nonempty directory entries, and newly added protection metadata.
 
 ### Removed
 

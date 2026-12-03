@@ -117,12 +117,13 @@ struct LocalResources: URLSchemeHandler {
 
     func reply(for request: URLRequest) -> some AsyncSequence<URLSchemeTaskResult, any Error> {
         AsyncThrowingStream { continuation in
-            guard let url = request.url, url.scheme == "bookrefine", url.host == "preview" else {
+            guard let url = request.url, url.scheme == "bookrefine", url.host == "preview",
+                  url.user == nil, url.password == nil, url.port == nil, url.query == nil else {
                 continuation.finish(throwing: URLError(.unsupportedURL))
                 return
             }
             let member = String(url.path.dropFirst())
-            let file = root.appendingPathComponent(member).standardizedFileURL
+            let file = root.appendingPathComponent(member).resolvingSymlinksInPath().standardizedFileURL
             guard let mime = types[member], file.path.hasPrefix(root.path + "/"),
                   let length = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, length <= maxBytes,
                   let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count <= maxBytes else {
@@ -191,7 +192,10 @@ func measurePage(_ url: URL, width: Int, resources: LocalResources, blocker: WKC
             var finished = false
             for try await event in page.load(URLRequest(url: url)) {
                 try Task.checkCancellation()
-                if event == .finished { finished = true; break }
+                if case .finished = event {
+                    finished = true
+                    break
+                }
             }
             try Task.checkCancellation()
             guard finished, page.url == url else { return }
@@ -283,7 +287,7 @@ func inspectLayout(root: URL, types: [String: String], members: [String]) async 
     guard let store = WKContentRuleListStore(url: rulePath),
           let blocker = try await store.compileContentRuleList(forIdentifier: "offline", encodedContentRuleList: rules)
     else { throw URLError(.cannotLoadFromNetwork) }
-    let resources = LocalResources(root: root, types: types)
+    let resources = LocalResources(root: root.resolvingSymlinksInPath().standardizedFileURL, types: types)
     var checks: [LayoutReport] = []
     for member in members {
         for width in [390, 900] {

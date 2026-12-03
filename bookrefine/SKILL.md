@@ -27,7 +27,7 @@ Use the same commands for initial installation and authorized maintenance:
 epubcheck --version
 ```
 
-Run task commands with `.venv/bin/python`. Native helpers compile into the private `.native/` directory on first use or when the source or toolchain changes. Remove this directory to force recompilation; it contains no credentials.
+Run task commands with `.venv/bin/python`. Native helpers compile into the private `.native/` directory on first use or when the source or toolchain changes. Remove this directory to force recompilation; it contains no credentials. EPUB native compilation failures report bounded compiler diagnostics.
 
 ## Workflow
 

@@ -132,7 +132,7 @@ def stage_members(archive: ZipFile, root: Path, types: dict[str, str]) -> list[s
     total = 0
     for member in sorted(types):
         info = archive.getinfo(member)
-        if info.file_size > MAX_CANDIDATE_SIZE or total + info.file_size > MAX_PREVIEW_BYTES:
+        if info.is_dir() or info.file_size > MAX_CANDIDATE_SIZE or total + info.file_size > MAX_PREVIEW_BYTES:
             skipped.append(member)
             continue
         target = root / member
@@ -315,7 +315,12 @@ def check_layout(source: Path, members: list[str]) -> dict:
         docs = {}
         files = {}
         blocked = []
+        seen_ids: set[str] = set()
         for item in manifest.findall(tag(OPF, "item")):
+            identifier = item.get("id", "")
+            if not identifier or identifier in seen_ids:
+                raise ValueError("Missing or duplicate OPF manifest identifier")
+            seen_ids.add(identifier)
             kind = item.get("media-type", "")
             if kind not in PREVIEW_TYPES:
                 continue
@@ -323,19 +328,33 @@ def check_layout(source: Path, members: list[str]) -> dict:
             if target is None:
                 blocked.append(item.get("id", ""))
                 continue
-            member = target[0]
+            member, fragment = target
+            if fragment or member.endswith("/"):
+                blocked.append(item.get("id", ""))
+                continue
             if member in files and files[member] != kind:
                 raise ValueError(f"Conflicting media types for EPUB member: {member}")
             files[member] = kind
             properties = item.get("properties", "").split()
             if kind == "application/xhtml+xml":
-                docs[item.get("id")] = member
+                docs[identifier] = member
                 if "nav" in properties:
                     nav = member
             if "cover-image" in properties:
                 cover_image = member
-        cover = identify_cover(archive, package, root, nav, cover_image, docs)
+        known = set(archive.namelist())
+        cover = identify_cover(
+            archive,
+            package,
+            root,
+            nav if nav in known else None,
+            cover_image,
+            {key: member for key, member in docs.items() if member in known},
+        )
         refs = spine.findall(tag(OPF, "itemref"))
+        unsupported_spine = [
+            ref.get("idref", "") for ref in refs if ref.get("idref") not in docs and ref.get("linear") != "no"
+        ]
         ordered = [docs[ref.get("idref")] for ref in refs if ref.get("idref") in docs and ref.get("linear") != "no"]
         fixed = {
             docs[ref.get("idref")]
@@ -353,7 +372,6 @@ def check_layout(source: Path, members: list[str]) -> dict:
             raise ValueError("Select up to 12 declared XHTML members")
         stage = Path(folder) / "epub"
         stage.mkdir()
-        known = set(archive.namelist())
         unavailable = sorted(files.keys() - known)
         for member in unavailable:
             files.pop(member)
@@ -377,11 +395,10 @@ def check_layout(source: Path, members: list[str]) -> dict:
             "viewport_escapes", False
         )
         item["missing_images"] = sum(not img["loaded"] for img in item.get("images", []))
-    status = (
-        "incomplete"
-        if skipped or len(checks) != 2 * len(chosen) or any(row.get("incomplete") for row in checks)
-        else "pass"
+    incomplete = (
+        unsupported_spine or skipped or len(checks) != 2 * len(chosen) or any(row.get("incomplete") for row in checks)
     )
+    status = "incomplete" if incomplete else "pass"
     if status == "pass" and (
         image_issues
         or unavailable
@@ -395,6 +412,7 @@ def check_layout(source: Path, members: list[str]) -> dict:
         "apple_books": "not_run",
         "cover_page": cover,
         "skipped_fixed_layout": skipped,
+        "unsupported_spine_ids": unsupported_spine,
         "image_issues": image_issues,
         "unavailable_members": unavailable,
         "blocked_manifest_ids": blocked,
