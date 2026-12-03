@@ -6,7 +6,7 @@ import subprocess
 import warnings
 from pathlib import Path
 
-from ..native import native_binary
+from ..native import native_binary, native_environment
 
 
 class WeReadError(Exception):
@@ -26,15 +26,13 @@ def checked_key(value: str) -> str:
 
 def _credential(action: str, value: str | None = None) -> str | None:
     script = Path(__file__).with_name("keychain.swift")
-    env = os.environ.copy()
-    env.pop("WEREAD_API_KEY", None)
     try:
         result = subprocess.run(
             [str(native_binary(script)), action],
             input=value.encode() if value is not None else b"",
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            env=env,
+            env=native_environment(),
             timeout=60,
             check=False,
         )

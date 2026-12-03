@@ -64,8 +64,7 @@ esac
     (bin_dir / "python").write_text(
         """#!/bin/sh
 set -eu
-if [ "$1" = "-I" ] && [ "$2" = "-" ]; then
-  cat >/dev/null
+if [ "$1" = "-I" ] && [ "$2" = "-c" ] && [ "${3#*sys.version_info.releaselevel}" != "$3" ]; then
   echo py315
 elif [ "$1" = "-m" ] && [ "$2" = pytest ] && [ "$3" != "--version" ]; then
   for arg in "$@"; do

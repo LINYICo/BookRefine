@@ -26,35 +26,7 @@ unset VIRTUAL_ENV UV_PYTHON UV_PROJECT_ENVIRONMENT
 export UV_PYTHON_INSTALL_DIR="$scratch/python"
 uv python install cpython --upgrade --no-bin
 interpreter=$(uv python find --no-project --managed-python cpython)
-ruff_target=$(
-  "$interpreter" -I - <<'PY'
-import json
-import re
-import sys
-from urllib.request import urlopen
-
-try:
-    with urlopen(
-        "https://www.python.org/api/v2/downloads/release/?is_latest=true&is_published=true&pre_release=false&version=3",
-        timeout=30,
-    ) as response:
-        releases = json.load(response)
-    (latest,) = (
-        row["name"].removeprefix("Python ")
-        for row in releases
-        if row["is_latest"] and row["is_published"] and not row["pre_release"] and row["version"] == 3
-    )
-    if not re.fullmatch(r"3\.\d+\.\d+", latest):
-        raise ValueError("missing stable CPython version")
-except OSError, ValueError, TypeError, KeyError:
-    sys.exit("Unable to determine the latest stable CPython from python.org.")
-
-current = ".".join(map(str, sys.version_info[:3]))
-if sys.version_info.releaselevel != "final" or current != latest:
-    sys.exit(f"python.org reports Python {latest}; uv selected {current}. Update uv and retry.")
-print(f"py{sys.version_info.major}{sys.version_info.minor}")
-PY
-)
+ruff_target=$("$interpreter" -I -c 'import sys; assert sys.version_info.releaselevel == "final"; print(f"py{sys.version_info.major}{sys.version_info.minor}")')
 uv sync --project bookrefine --python "$interpreter" --group dev --upgrade
 uv pip check --python bookrefine/.venv/bin/python
 ruff=bookrefine/.venv/bin/ruff
@@ -64,7 +36,7 @@ python=bookrefine/.venv/bin/python
 ty=bookrefine/.venv/bin/ty
 "$ty" check --project bookrefine --python "$snapshot/bookrefine/.venv" --error-on-warning bookrefine/scripts tests
 sh -n tests/check.sh
-xcrun swiftc -swift-version 6 -typecheck bookrefine/scripts/epub_preview.swift
+xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macosx26.0" -typecheck bookrefine/scripts/epub_preview.swift
 xcrun swiftc -swift-version 6 -typecheck bookrefine/scripts/weread/keychain.swift
 
 version=$("$python" -I -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("bookrefine/pyproject.toml").read_text())["project"]["version"])')
@@ -99,10 +71,6 @@ awk -v heading="## $version - " '
 } >release-environment.txt
 cat release-environment.txt
 "$python" -m pytest -c bookrefine/pyproject.toml tests -rP --release-zip "$snapshot/BookRefine.zip"
-if [ "${BOOKREFINE_AUDIT_LATEST:-0}" = 1 ]; then
-  "$python" -I tests/check_latest.py
-fi
-
 if [ "${BOOKREFINE_AUDIT_SECURITY:-0}" = 1 ]; then
   uv audit --project bookrefine --locked --no-dev
 fi

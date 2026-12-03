@@ -124,7 +124,8 @@ struct LocalResources: URLSchemeHandler {
             let member = String(url.path.dropFirst())
             let file = root.appendingPathComponent(member).standardizedFileURL
             guard let mime = types[member], file.path.hasPrefix(root.path + "/"),
-                  let data = try? Data(contentsOf: file), data.count <= maxBytes else {
+                  let length = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, length <= maxBytes,
+                  let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count <= maxBytes else {
                 continuation.finish(throwing: URLError(.fileDoesNotExist))
                 return
             }
@@ -179,21 +180,30 @@ func measurePage(_ url: URL, width: Int, resources: LocalResources, blocker: WKC
         window.contentView = nil
         window.close()
     }
-    let work = Task { @MainActor () -> LayoutMeasurement? in
+    let (results, resultSink) = AsyncStream<LayoutMeasurement?>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    let work = Task { @MainActor in
+        var measurement: LayoutMeasurement?
+        defer {
+            resultSink.yield(measurement)
+            resultSink.finish()
+        }
         do {
-            for try await _ in page.load(URLRequest(url: url)) {
+            var finished = false
+            for try await event in page.load(URLRequest(url: url)) {
                 try Task.checkCancellation()
+                if event == .finished { finished = true; break }
             }
             try Task.checkCancellation()
-            guard page.url == url else { return nil }
+            guard finished, page.url == url else { return }
             let result = try await page.callJavaScript("""
+          await document.fonts.ready;
           if (window.innerWidth !== expectedWidth || window.innerHeight !== expectedHeight) return null;
           const root = document.documentElement;
           const body = document.body;
           if (root.localName !== 'html' || !body || body.localName !== 'body') return null;
           const elements = Array.from(body.querySelectorAll('img, svg image, input[type=image]'));
           if (elements.length > 512) return null;
-          const images = await Promise.all(elements.map(async element => {
+          const loadedImages = await Promise.all(elements.map(async element => {
             let image = element;
             if (element.localName !== 'img') {
               image = new Image();
@@ -207,11 +217,14 @@ func measurePage(_ url: URL, width: Int, resources: LocalResources, blocker: WKC
               await image.decode();
               loaded = image.naturalWidth > 0;
             } catch {}
-            const box = element.getBoundingClientRect();
-            return {loaded, width: Math.ceil(box.width), height: Math.ceil(box.height)};
+            return loaded;
           }));
           await document.fonts.ready;
           if (window.innerWidth !== expectedWidth || window.innerHeight !== expectedHeight) return null;
+          const images = elements.map((element, index) => {
+            const box = element.getBoundingClientRect();
+            return {loaded: loadedImages[index], width: Math.ceil(box.width), height: Math.ceil(box.height)};
+          });
           const viewportWidth = root.clientWidth;
           const viewportEscapes = Array.from(body.querySelectorAll('img, svg, table, pre')).some(element => {
             const box = element.getBoundingClientRect();
@@ -235,31 +248,35 @@ func measurePage(_ url: URL, width: Int, resources: LocalResources, blocker: WKC
           });
         """, arguments: ["expectedWidth": width, "expectedHeight": 780], contentWorld: .defaultClient)
             try Task.checkCancellation()
-            guard let json = result as? String else { return nil }
-            return try JSONDecoder().decode(LayoutMeasurement.self, from: Data(json.utf8))
+            guard let json = result as? String else { return }
+            measurement = try JSONDecoder().decode(LayoutMeasurement.self, from: Data(json.utf8))
         } catch {
-            return nil
+            return
         }
     }
     let timeout = Task { @MainActor in
         do { try await Task.sleep(for: .seconds(8)) } catch { return }
+        resultSink.yield(nil)
+        resultSink.finish()
         work.cancel()
         page.stopLoading()
     }
-    defer { timeout.cancel() }
-    return await work.value
+    defer {
+        timeout.cancel()
+        work.cancel()
+    }
+    var iterator = results.makeAsyncIterator()
+    return await iterator.next() ?? nil
 }
 
 @MainActor
 func inspectLayout(root: URL, types: [String: String], members: [String]) async throws -> [LayoutReport] {
     _ = NSApplication.shared
-    NSApplication.shared.setActivationPolicy(.prohibited)
+    guard NSApplication.shared.setActivationPolicy(.accessory) else { throw URLError(.cannotCreateFile) }
     let rules = """
     [
-      {"trigger":{"url-filter":"^http"},"action":{"type":"block"}},
-      {"trigger":{"url-filter":"^ws"},"action":{"type":"block"}},
-      {"trigger":{"url-filter":"^ftp:"},"action":{"type":"block"}},
-      {"trigger":{"url-filter":"^file:"},"action":{"type":"block"}}
+      {"trigger":{"url-filter":".*"},"action":{"type":"block"}},
+      {"trigger":{"url-filter":"^bookrefine://preview/"},"action":{"type":"ignore-previous-rules"}}
     ]
     """
     let rulePath = root.deletingLastPathComponent().appendingPathComponent("rules")

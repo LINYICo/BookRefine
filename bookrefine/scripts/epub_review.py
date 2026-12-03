@@ -22,7 +22,7 @@ from .epub_safe import (
     single_package,
     tag,
 )
-from .native import native_binary
+from .native import native_binary, native_environment
 
 MAX_CANDIDATE_SIZE = 16 * 1024**2
 MAX_PREVIEW_BYTES = 256 * 1024**2
@@ -181,7 +181,11 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
     if not isinstance(records, list) or any(not isinstance(row, dict) for row in records):
         raise ValueError("Native EPUB report must contain an array of result objects")
     if mode == "raster":
-        if len(records) != len(types) or {row.get("member") for row in records} != set(types):
+        if (
+            len(records) != len(types)
+            or any(not isinstance(row.get("member"), str) for row in records)
+            or {row["member"] for row in records} != set(types)
+        ):
             raise ValueError("Native image report does not match the requested resources")
         for row in records:
             if row.get("status") not in ("ok", "invalid_image", "image_limit", "scan_failed"):
@@ -202,6 +206,8 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
     if [(row.get("member"), row.get("width")) for row in records] != expected:
         raise ValueError("Native layout report does not match the requested pages")
     for row in records:
+        if "incomplete" in row and type(row["incomplete"]) is not bool:
+            raise ValueError("Invalid native layout status")
         if row.get("incomplete") is True:
             continue
         if (
@@ -210,7 +216,8 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
                 for key in ("viewport_width", "content_width", "viewport_height", "content_height")
             )
             or row["viewport_width"] == 0
-            or row["viewport_height"] == 0
+            or row["viewport_height"] != 780
+            or row["viewport_width"] > row["width"]
             or type(row.get("viewport_escapes")) is not bool
             or not isinstance(row.get("images"), list)
             or len(row["images"]) > 512
@@ -249,6 +256,7 @@ def run_native(
                 check=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
+                env=native_environment(),
                 timeout=240,
             )
             with report.open("rb") as result:

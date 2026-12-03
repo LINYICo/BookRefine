@@ -18,4 +18,4 @@ Edit individual XML text nodes to preserve inline markup. Preserve publication i
 
 Review promotional content before removing it. For an authorized structural removal, update the manifest, spine, navigation, and inbound links; retain resources still referenced by the publication. Stage structural changes separately and verify the exact expected member changes.
 
-Follow the [delivery checks](validation.md#candidate-files-and-delivery).
+Follow the [delivery checks](validation.md#candidate-files-and-delivery) for every candidate.

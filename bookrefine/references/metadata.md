@@ -20,6 +20,6 @@ The user selects the replacement image and determines its appearance and resolut
   --image selected.png --reports cover-reports
 ```
 
-Use a single-frame JPEG or PNG matching the declared cover media type. The command validates decoding and applies resource safety limits. For different formats or cover structures, edit the related manifest and XHTML explicitly.
+Use a single-frame JPEG or PNG that matches the declared cover media type. The command validates decoding and applies resource safety limits. For different formats or cover structures, edit the related manifest and XHTML explicitly.
 
 Both commands migrate EPUB 2 automatically and apply the [delivery checks](validation.md#candidate-files-and-delivery).

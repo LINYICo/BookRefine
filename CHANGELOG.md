@@ -5,26 +5,32 @@
 ### Improvements
 
 - Migrate EPUB 2 before editing, including metadata and cover updates.
-- Use native Security for WeChat Reading credentials and simplify metadata and user-selected cover editing.
-- Migrate layout inspection to WebPage and SwiftUI WebView with Swift concurrency and typed JSON reports. Require approval for optional Safari MCP diagnostics and reserve Apple Books and VoiceOver acceptance for the user.
+- Simplify metadata and user-selected cover editing, and use native Security for WeChat Reading credentials.
+- Migrate layout inspection to WebPage and SwiftUI WebView with Swift concurrency and typed JSON reports. Require macOS 26 or later.
+- Require approval for optional Safari MCP diagnostics and reserve Apple Books and VoiceOver acceptance for the user.
 
 ### Optimizations
 
-- Compile and cache native helpers locally using source and toolchain fingerprints.
-- Reuse verified ZIP member digests during fidelity checks while verifying the full archive identities.
-- Avoid repeated reads of the existing cover and verify dependency consistency with uv.
+- Reuse verified EPUB member digests and avoid repeated cover reads.
+- Compile native helpers from source snapshots and cache them by source and toolchain fingerprints.
+- Reuse toolchain discovery within a process and delegate dependency resolution and consistency checks to uv.
 
 ### Fixes
 
-- Reject a candidate whose bytes change after member verification.
-- Preserve navigation accessibility labels when a user-approved targeted edit retains existing EPUBCheck diagnostics; reject new diagnostics.
-- Distinguish cover-only pages from chapters containing cover artwork, and wait for fonts before measuring page layout.
+- Reject candidates whose bytes change after member verification.
+- Preserve navigation accessibility labels when a user-approved edit retains existing EPUBCheck diagnostics; reject new diagnostics.
+- Distinguish cover-only pages from chapters containing cover artwork, and wait for fonts before measuring layout.
+- Allow undisplayed window creation for native previews and report timed-out measurements as incomplete.
 - Read complete bounded credential input and use throwing Foundation file APIs.
+
+### Security
+
+- Restrict preview requests to declared local resources and remove injected credentials from native subprocess environments.
 
 ### Removed
 
 - Remove multi-format conversion, automatic promotional-content scanning, QR detection, and personal reading-data queries.
-- Consolidate EPUB parsing in lxml and the standard library, and simplify development tooling and dependency audits.
+- Remove unused EPUB parsers, credential libraries, auxiliary development tools, and the independent dependency version audit.
 
 ## 1.7.7 - 2026-12-03
 

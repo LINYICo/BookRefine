@@ -11,7 +11,7 @@ metadata:
 
 ## Runtime
 
-Run from the installed skill directory. Obtain user approval before installing or updating tools. Use the current stable CPython and dependencies. Keep the managed interpreter in the skill directory. If the latest stable Python falls outside the declared range, stop and request a skill update.
+Run from the installed skill directory. Obtain user approval before installing or updating tools. Use the latest stable CPython and compatible dependencies. Keep the managed interpreter in the skill directory.
 
 Use the same commands for initial installation and authorized maintenance:
 
@@ -27,7 +27,7 @@ Use the same commands for initial installation and authorized maintenance:
 epubcheck --version
 ```
 
-Run task commands with `.venv/bin/python`. Native helpers compile on first use into the private `.native/` directory. The cache key includes the source, compiler, SDK, target, and macOS version. Remove this directory to force recompilation; it contains no credentials.
+Run task commands with `.venv/bin/python`. Native helpers compile into the private `.native/` directory on first use or when the source or toolchain changes. Remove this directory to force recompilation; it contains no credentials.
 
 ## Workflow
 
