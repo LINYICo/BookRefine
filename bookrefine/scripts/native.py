@@ -33,11 +33,11 @@ def _toolchain(developer_dir: str, toolchains: str) -> tuple[str, tuple[str, ...
 
     compiler = query("--find", "swiftc")
     sdk = query("--sdk", "macosx", "--show-sdk-path")
-    sdk_version = query("--sdk", "macosx", "--show-sdk-version")
+    sdk_build = query("--sdk", "macosx", "--show-sdk-build-version")
     identity = query("swiftc", "--version")
     target = f"{platform.machine()}-apple-macosx26.0"
     flags = ("-swift-version", "6", "-O", "-target", target, "-sdk", sdk)
-    fingerprint = repr((compiler, identity, sdk_version, platform.mac_ver()[0], flags)).encode()
+    fingerprint = repr((compiler, identity, sdk_build, platform.mac_ver()[0], flags)).encode()
     return compiler, flags, fingerprint
 
 

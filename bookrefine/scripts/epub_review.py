@@ -148,7 +148,7 @@ def stage_members(archive: ZipFile, root: Path, types: dict[str, str]) -> list[s
 
 class RasterReport(TypedDict):
     member: str
-    status: Literal["ok", "invalid_image", "image_limit", "scan_failed"]
+    status: Literal["ok", "invalid_image", "image_limit"]
     dimensions: NotRequired[list[int]]
     frame_count: NotRequired[int]
 
@@ -188,7 +188,7 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
         ):
             raise ValueError("Native image report does not match the requested resources")
         for row in records:
-            if row.get("status") not in ("ok", "invalid_image", "image_limit", "scan_failed"):
+            if row.get("status") not in ("ok", "invalid_image", "image_limit"):
                 raise ValueError("Invalid native image status")
             if row["status"] == "ok":
                 dimensions = row.get("dimensions")

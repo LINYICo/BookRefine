@@ -93,7 +93,7 @@ def amend_book(source, output, *, chapter="", additions=None, manifest=""):
     epub_safe.replace_members(source, output, changed, additions=additions)
 
 
-def test_webkit_measures_scroll_and_missing_svg_and_blocks_requests(tmp_path):
+def test_webkit_measures_scroll_and_missing_svg_and_blocks_requests_and_scripts(tmp_path):
     class Handler(BaseHTTPRequestHandler):
         count = 0
 
@@ -111,7 +111,8 @@ def test_webkit_measures_scroll_and_missing_svg_and_blocks_requests(tmp_path):
             port = server.server_address[1]
             html = (
                 '<div style="overflow-x:auto"><img alt="Pan" style="width:700px" src="cover.asset"/></div>'
-                '<img alt="Wide" style="width:450px" src="figure.png"/>'
+                '<img id="figure-check" alt="Wide" style="width:450px" src="figure.png"/>'
+                '<script>document.getElementById("figure-check").style.width = "2000px";</script>'
                 '<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25"><image width="25" height="25" href="missing.png"/></svg>'
                 f'<img alt="External" src="http://127.0.0.1:{port}/never.png"/>'
             )
@@ -133,6 +134,7 @@ def test_webkit_measures_scroll_and_missing_svg_and_blocks_requests(tmp_path):
     assert narrow["overflow"] and not wide["overflow"]
     assert narrow["missing_images"] == wide["missing_images"] == 2
     assert any(img["loaded"] and img["width"] == 700 for img in narrow["images"])
+    assert any(img["loaded"] and img["width"] == 450 for img in wide["images"])
 
 
 def test_cover_reference_in_body_does_not_exempt_chapter(tmp_path):
@@ -219,6 +221,7 @@ def test_non_xhtml_spine_is_not_reported_as_complete(tmp_path, monkeypatch):
         opf = archive.read("OPS/package.opf")
     opf = opf.replace(b"</spine>", b'<itemref idref="fig"/></spine>')
     epub_safe.replace_members(raw, source, {"OPS/package.opf": opf})
+
     def fake_native(mode, stage, types, *members):
         if mode == "raster":
             return []

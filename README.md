@@ -69,9 +69,14 @@ See [validation and delivery](bookrefine/references/validation.md) for platform 
 
 ## Development
 
+The acceptance script requires `java` and `javac` on `PATH`. If macOS cannot find them after Homebrew installs EPUBCheck, run `export PATH="$(brew --prefix openjdk)/bin:$PATH"` in the current shell.
+
 Prepare the development environment from the repository root:
 
 ```sh
+java -version
+javac -version
+epubcheck --version
 (
   export UV_PYTHON_INSTALL_DIR="$PWD/bookrefine/.uv-python"
   uv python install cpython --upgrade --no-bin

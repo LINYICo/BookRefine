@@ -2,11 +2,15 @@
 
 ## Unreleased
 
+## 2.0.0 - 2026-12-03
+
+Require macOS 26 or later and CPython 3.15 or later. Use the current Swift toolchain, macOS SDK, and EPUBCheck.
+
 ### Improvements
 
 - Migrate EPUB 2 before editing, including metadata and cover updates.
 - Simplify metadata and user-selected cover editing, and use native Security for WeChat Reading credentials.
-- Migrate layout inspection to WebPage and SwiftUI WebView with Swift concurrency and typed JSON reports. Require macOS 26 or later.
+- Migrate layout inspection to WebPage and SwiftUI WebView with Swift concurrency and typed JSON reports.
 - Require approval for optional Safari MCP diagnostics and reserve Apple Books and VoiceOver acceptance for the user.
 
 ### Optimizations
@@ -25,11 +29,13 @@
 - Read complete bounded credential input and use throwing Foundation file APIs.
 - Report bounded compiler errors, missing preview resources, and unsupported spine entries.
 - Reject duplicate manifest identifiers and archive changes during comparison.
+- Invalidate cached native helpers when the SDK build changes, even when the SDK version stays the same.
 
 ### Security
 
 - Restrict preview requests to declared local resources and remove injected credentials from native subprocess environments.
 - Reject special ZIP entries, nonempty directory entries, and newly added protection metadata.
+- Verify that native previews block EPUB scripts and external resource requests.
 
 ### Removed
 
