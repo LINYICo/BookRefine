@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Improvements
+
+- Migrate EPUB 2 before editing, including metadata and cover updates.
+- Use native Security for WeChat Reading credentials and simplify metadata and user-selected cover editing.
+- Keep Swift WebKit as the primary layout checker. Require approval for optional Safari MCP diagnostics and reserve Apple Books and VoiceOver acceptance for the user.
+
+### Removed
+
+- Remove multi-format conversion, automatic promotional-content scanning, QR detection, and personal reading-data queries.
+- Consolidate EPUB parsing in lxml and the standard library, and simplify development tooling and dependency audits.
+
 ## 1.7.7 - 2026-12-03
 
 ### Improvements

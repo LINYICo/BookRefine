@@ -1,5 +1,4 @@
 import json
-import subprocess
 import sys
 import tomllib
 from importlib.metadata import version
@@ -54,32 +53,7 @@ def main() -> int:
             continue
 
         failed = True
-        result = subprocess.run(
-            [
-                "uv",
-                "pip",
-                "compile",
-                str(config_path),
-                "--group",
-                f"{config_path}:dev",
-                "--python",
-                sys.executable,
-                "--prerelease",
-                "disallow",
-                "--constraints",
-                "-",
-            ],
-            input=f"{name}=={latest}\n",
-            capture_output=True,
-            text=True,
-            timeout=180,
-            check=False,
-        )
-        if result.returncode:
-            print(f"Could not resolve {name}=={latest} with the current Python and dependencies:", file=sys.stderr)
-            print(result.stderr.strip(), file=sys.stderr)
-        else:
-            print(f"{name}=={latest} resolves on this runner. Review the uv project resolution.", file=sys.stderr)
+        print(f"{name}: update with uv and rerun the audit.", file=sys.stderr)
     return int(failed)
 
 

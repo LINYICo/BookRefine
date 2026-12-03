@@ -310,11 +310,6 @@ def test_epubcheck_rejects_oversized_and_malformed_reports(tmp_path, index):
     assert not report.exists()
 
 
-def test_image_dimensions_probe():
-    assert epub_safe.image_dimensions(make_valid_png(24, 36)) == (24, 36)
-    assert epub_safe.image_dimensions(make_valid_png(24, 36)[:-12]) is None  # truncated
-
-
 def test_unresolved_spine_reference_fails_fidelity_check(tmp_path):
     root = tmp_path
     src = root / "good.epub"

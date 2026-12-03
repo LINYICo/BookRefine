@@ -590,41 +590,6 @@ def compare_epubs(
     return report
 
 
-def image_dimensions(data: bytes) -> tuple[int, int] | None:
-    """Lightweight dimension probe for PNG, JPEG, and GIF headers (not a full image decoder)."""
-    if data.startswith(b"\x89PNG\r\n\x1a\n") and len(data) >= 33 and data[12:16] == b"IHDR" and b"IEND" in data[-16:]:
-        w, h = struct.unpack(">II", data[16:24])
-        return (w, h) if w > 0 and h > 0 else None
-    if data.startswith((b"GIF87a", b"GIF89a")) and len(data) >= 14 and data.endswith(b"\x3b"):
-        w, h = struct.unpack("<HH", data[6:10])
-        return (w, h) if w > 0 and h > 0 else None
-    if data.startswith(b"\xff\xd8") and b"\xff\xd9" in data:
-        idx = 2
-        while idx + 4 <= len(data):
-            if data[idx] != 0xFF:
-                break
-            while idx < len(data) and data[idx] == 0xFF:
-                idx += 1
-            if idx >= len(data):
-                break
-            marker = data[idx]
-            idx += 1
-            if marker in (0xD8, 0xD9) or (0xD0 <= marker <= 0xD7):
-                continue
-            if idx + 2 > len(data):
-                break
-            seg_len = struct.unpack(">H", data[idx : idx + 2])[0]
-            if seg_len < 2 or idx + seg_len > len(data):
-                return None
-            if marker in (0xC0, 0xC1, 0xC2, 0xC3, 0xC5, 0xC6, 0xC7, 0xC9, 0xCA, 0xCB, 0xCD, 0xCE, 0xCF):
-                if idx + 7 <= len(data):
-                    h, w = struct.unpack(">HH", data[idx + 3 : idx + 7])
-                    return (w, h) if w > 0 and h > 0 else None
-                return None
-            idx += seg_len
-    return None
-
-
 def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Diagnostics:
     """Run official EPUBCheck without overwriting inputs or existing files; publish report only when complete."""
     _require(book.is_file(), f"EPUB file does not exist: {book}")

@@ -2,11 +2,9 @@
 
 import getpass
 import os
+import subprocess
 import warnings
-
-SERVICE = "BookRefine.WeRead"
-ACCOUNT = "api-key"
-
+from pathlib import Path
 
 class WeReadError(Exception):
     """A diagnostic safe to display to the caller."""
@@ -14,40 +12,49 @@ class WeReadError(Exception):
 
 def checked_key(value: str) -> str:
     if not (
-        isinstance(value, str) and value.startswith("wrk-") and len(value) > 4 and all("!" <= c <= "~" for c in value)
+        isinstance(value, str)
+        and value.startswith("wrk-")
+        and 4 < len(value) <= 4096
+        and all("!" <= c <= "~" for c in value)
     ):
         raise WeReadError("Invalid API key format.")
     return value
 
 
-def _keychain():
-    from keyring.backends.macOS import Keyring
-
-    return Keyring()
-
-
-def _credential(action, *args):
+def _credential(action: str, value: str | None = None) -> str | None:
+    script = Path(__file__).with_name("keychain.swift")
+    env = os.environ.copy()
+    env.pop("WEREAD_API_KEY", None)
     try:
-        backend = _keychain()
-        if action == "delete_password" and backend.get_password(SERVICE, ACCOUNT) is None:
-            return
-        return getattr(backend, action)(SERVICE, ACCOUNT, *args)
-    except Exception:
+        result = subprocess.run(
+            ["/usr/bin/xcrun", "swift", str(script), action],
+            input=value.encode() if value is not None else b"",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            env=env,
+            timeout=60,
+            check=False,
+        )
+        if result.returncode == 0:
+            return checked_key(result.stdout.decode()) if action == "get" else None
+        if result.returncode == 3 and action == "get":
+            return None
+    except (OSError, ValueError, subprocess.SubprocessError):
         pass
-    raise WeReadError("Keychain access failed. Check the project dependencies and Keychain permissions.")
+    raise WeReadError("Keychain access failed. Check Swift and Keychain permissions.")
 
 
 def read_key() -> str:
     value = os.environ.get("WEREAD_API_KEY")
     if value is None:
-        value = _credential("get_password")
+        value = _credential("get")
     if value is None:
         raise WeReadError("Configure a WeRead API key first.")
     return checked_key(value)
 
 
 def save_key(value: str):
-    _credential("set_password", checked_key(value))
+    _credential("set", checked_key(value))
 
 
 def configure_key():
@@ -63,4 +70,4 @@ def configure_key():
 
 
 def clear_key():
-    _credential("delete_password")
+    _credential("clear")

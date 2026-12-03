@@ -18,9 +18,8 @@ class WeReadClient:
         self._key = checked_key(api_key)
 
     def _request(self, api_name, **params):
-        for field in ("bookId", "bookid"):
-            if field in params and not (isinstance(params[field], str) and params[field].strip()):
-                raise WeReadError("A book ID is required.")
+        if "bookId" in params and not (isinstance(params["bookId"], str) and params["bookId"].strip()):
+            raise WeReadError("A book ID is required.")
         payload = {k: v for k, v in params.items() if v is not None}
         payload.update(api_name=api_name, skill_version=SKILL_VERSION)
         try:
@@ -94,18 +93,6 @@ class WeReadClient:
     def book(self, book_id):
         return self._request("/book/info", bookId=book_id)
 
-    def chapters(self, book_id):
-        return self._request("/book/chapterinfo", bookId=book_id)
-
-    def shelf(self):
-        return self._request("/shelf/sync")
-
-    def progress(self, book_id):
-        return self._request("/book/getprogress", bookId=book_id)
-
-    def highlights(self, book_id):
-        return self._request("/book/bookmarklist", bookId=book_id)
-
     def search(self, keyword, context, scope=10, count=None, cursor=None, *, seen_cursors=()):
         if (
             not all(isinstance(v, str) and v.strip() for v in (keyword, context))
@@ -113,17 +100,9 @@ class WeReadClient:
             or scope not in SEARCH_SCOPES
         ):
             raise WeReadError("Supply a search term, context and supported book search scope.")
-        return self._page(
-            "/store/search", "maxIdx", cursor, count, seen_cursors, keyword=keyword, context=context, scope=scope
-        )
+        return self._page(cursor, count, seen_cursors, keyword=keyword, context=context, scope=scope)
 
-    def notebooks(self, count=None, cursor=None, *, seen_cursors=()):
-        return self._page("/user/notebooks", "lastSort", cursor, count, seen_cursors)
-
-    def thoughts(self, book_id, count=None, cursor=None, *, seen_cursors=()):
-        return self._page("/review/list/mine", "synckey", cursor, count, seen_cursors, bookid=book_id)
-
-    def _page(self, api_name, cursor_field, cursor, count, seen_cursors, **params):
+    def _page(self, cursor, count, seen_cursors, **params):
         if (count is not None and (type(count) is not int or count < 1)) or (
             cursor is not None and (type(cursor) is not int or cursor < 0)
         ):
@@ -134,33 +113,24 @@ class WeReadClient:
             raise WeReadError("Cursor history must contain nonnegative integers.")
         if cursor in seen_cursors:
             raise WeReadError("Requested cursor already appears in pagination history.")
-        data = self._request(api_name, count=count, **params, **{cursor_field: cursor})
+        data = self._request("/store/search", count=count, maxIdx=cursor, **params)
         next_cursor = None
         overview = params.get("scope") == 0 and not cursor and isinstance(data.get("sid"), str) and data["sid"]
         flag = data.get("hasMore", 0 if overview else None)
         if type(flag) is not int or flag not in (0, 1):
             raise WeReadError("Invalid gateway pagination flag.")
-        items_field = {"maxIdx": "results", "lastSort": "books", "synckey": "reviews"}[cursor_field]
-        if not isinstance(data.get(items_field), list):
+        if not isinstance(data.get("results"), list):
             raise WeReadError("Invalid gateway page contents.")
         if flag:
             try:
-                if cursor_field == "maxIdx":
-                    books = next(group["books"] for group in reversed(data["results"]) if group.get("books"))
-                    next_cursor = books[-1]["searchIdx"]
-                elif cursor_field == "lastSort":
-                    next_cursor = data["books"][-1]["sort"]
-                else:
-                    next_cursor = data["synckey"]
+                books = next(group["books"] for group in reversed(data["results"]) if group.get("books"))
+                next_cursor = books[-1]["searchIdx"]
             except KeyError, TypeError, IndexError, AttributeError, StopIteration:
                 pass
             if type(next_cursor) is not int or next_cursor <= 0:
                 raise WeReadError("Missing or invalid gateway pagination cursor.")
             if next_cursor == cursor or next_cursor in seen_cursors:
                 raise WeReadError("Repeated gateway pagination cursor.")
-            if cursor and (
-                (cursor_field == "maxIdx" and next_cursor < cursor)
-                or (cursor_field == "lastSort" and next_cursor > cursor)
-            ):
+            if cursor and next_cursor < cursor:
                 raise WeReadError("Gateway pagination cursor moved backwards.")
         return {"data": data, "next_cursor": next_cursor}

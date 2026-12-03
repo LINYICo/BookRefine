@@ -61,12 +61,10 @@ ruff=bookrefine/.venv/bin/ruff
 "$ruff" format --check --config bookrefine/pyproject.toml --target-version "$ruff_target" .
 python=bookrefine/.venv/bin/python
 ty=bookrefine/.venv/bin/ty
-shuck=bookrefine/.venv/bin/shuck
 "$ty" check --project bookrefine --python "$snapshot/bookrefine/.venv" --error-on-warning bookrefine/scripts tests
-"$shuck" check --isolated .github/workflows tests/check.sh
-"$shuck" format --isolated --check --dialect posix --indent-style space --indent-width 2 tests/check.sh
 sh -n tests/check.sh
 xcrun swiftc -typecheck bookrefine/scripts/epub_preview.swift
+xcrun swiftc -typecheck bookrefine/scripts/weread/keychain.swift
 
 version=$("$python" -I -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("bookrefine/pyproject.toml").read_text())["project"]["version"])')
 grep -Fxq "  version: \"$version\"" bookrefine/SKILL.md
@@ -92,8 +90,6 @@ awk -v heading="## $version - " '
   "$ruff" --version
   "$ty" --version
   "$python" -m pytest --version
-  "$shuck" --version
-  jq --version
   java -version 2>&1
   javac -version 2>&1
   epubcheck --version

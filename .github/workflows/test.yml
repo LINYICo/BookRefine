@@ -26,23 +26,11 @@ jobs:
         with:
           distribution: temurin
           java-version: latest
-      - name: Prepare jq and EPUBCheck Latest
+      - name: Prepare EPUBCheck Latest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          jq_release=$(gh api repos/jqlang/jq/releases/latest --jq '[.tag_name, (.assets[] |
-            select(.name == "jq-macos-arm64") | .digest, .browser_download_url)] | @tsv')
-          IFS=$'\t' read -r jq_version jq_digest jq_url <<< "$jq_release"
-          if [ "$(jq --version 2>/dev/null || true)" != "$jq_version" ]; then
-            [[ "$jq_digest" =~ ^sha256:[0-9a-f]{64}$ ]]
-            curl -fsSL --max-time 120 "$jq_url" -o "$RUNNER_TEMP/jq"
-            printf '%s  %s\n' "${jq_digest#sha256:}" "$RUNNER_TEMP/jq" | shasum -a 256 -c
-            chmod +x "$RUNNER_TEMP/jq"
-            test "$("$RUNNER_TEMP/jq" --version)" = "$jq_version"
-          fi
-          asset=$(gh api repos/w3c/epubcheck/releases/latest --jq '
-            .assets[] | select(.name | test("^epubcheck-[0-9.]+\\.zip$")) |
-            [.name, .digest, .browser_download_url] | @tsv')
+          asset=$(gh api repos/w3c/epubcheck/releases/latest --template '{{range .assets}}{{printf "%s\t%s\t%s\n" .name .digest .browser_download_url}}{{end}}' | awk -F '\t' '$1 ~ /^epubcheck-[0-9.]+\.zip$/')
           IFS=$'\t' read -r name digest url <<< "$asset"
           [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
           curl -fsSL --max-time 120 "$url" -o "$RUNNER_TEMP/$name"
@@ -97,7 +85,7 @@ jobs:
           tagged_commit=$(printf '%s\n' "$refs" | tail -n 1 | cut -f1)
           if [ -n "$tagged_commit" ]; then
             test "$tagged_commit" = "$GITHUB_SHA"
-            if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '(.isDraft or .isPrerelease) | not' 2>/dev/null || true)" = true ]; then
+            if [ "$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --template '{{if or .isDraft .isPrerelease}}false{{else}}true{{end}}' 2>/dev/null || true)" = true ]; then
               echo "$TAG is already published for $GITHUB_SHA."
               exit 0
             fi

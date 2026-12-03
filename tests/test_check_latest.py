@@ -1,6 +1,5 @@
 import io
 import json
-import subprocess
 from unittest.mock import Mock
 from urllib.error import URLError
 
@@ -32,29 +31,15 @@ def configured_audit(tmp_path, monkeypatch):
     monkeypatch.setattr(check_latest, "version", Mock(return_value="1.0"))
 
 
-@pytest.mark.parametrize(
-    ("returncode", "diagnostic"),
-    [(0, "resolves on this runner"), (1, "requires Python >=4")],
-    ids=["resolvable", "incompatible"],
-)
-def test_version_difference_fails_audit(configured_audit, monkeypatch, capsys, returncode, diagnostic):
+def test_version_difference_fails_audit(configured_audit, monkeypatch, capsys):
     monkeypatch.setattr(check_latest, "latest_release", Mock(return_value=Version("2.0")))
-    result = subprocess.CompletedProcess([], returncode, stderr="requires Python >=4")
-    resolve = Mock(return_value=result)
-    monkeypatch.setattr(check_latest.subprocess, "run", resolve)
-
     assert check_latest.main() == 1
-    assert resolve.call_args.kwargs["input"] == "sample==2.0\n"
     captured = capsys.readouterr()
     assert "installed 1.0, latest stable on PyPI 2.0" in captured.out
-    assert diagnostic in captured.err
+    assert "update with uv" in captured.err
 
 
-def test_network_error_fails_audit_without_resolving(configured_audit, monkeypatch, capsys):
+def test_network_error_fails_audit(configured_audit, monkeypatch, capsys):
     monkeypatch.setattr(check_latest, "urlopen", Mock(side_effect=URLError("offline")))
-    resolve = Mock()
-    monkeypatch.setattr(check_latest.subprocess, "run", resolve)
-
     assert check_latest.main() == 1
     assert "sample: could not determine the latest stable PyPI release" in capsys.readouterr().err
-    resolve.assert_not_called()

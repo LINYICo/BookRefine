@@ -52,7 +52,7 @@ case "$1${2:-}" in
   sync--project)
     mkdir -p bookrefine/.venv/bin
     ln -s "$TEST_BIN/python" bookrefine/.venv/bin/python
-    for tool in ruff ty shuck; do
+    for tool in ruff ty; do
       ln -s /usr/bin/true "bookrefine/.venv/bin/$tool"
     done
     ;;
@@ -84,7 +84,7 @@ fi
     )
     for name in ("uv", "python"):
         (bin_dir / name).chmod(0o755)
-    for name in ("epubcheck", "java", "javac", "jq", "xcrun"):
+    for name in ("epubcheck", "java", "javac", "xcrun"):
         (bin_dir / name).symlink_to("/usr/bin/true")
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("TEST_BIN", str(bin_dir))

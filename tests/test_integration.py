@@ -1,4 +1,4 @@
-"""Real integration tests for epublib, BeautifulSoup4, lxml, ebook-convert, EPUBCheck, and BookRefine.zip."""
+"""Integration tests for EPUB editing, migration, and release installation."""
 
 import hashlib
 import json
@@ -11,30 +11,30 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from bs4 import BeautifulSoup
 from epub_fixtures import DC_NS, make_bilingual_epub3, make_multichapter_epub2, make_valid_png
-from epublib import EPUB
 from lxml import etree
 from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 import epub_safe
 from bookrefine.scripts.epub_migrate import migrate_epub2
+from bookrefine.scripts.epub_review import edit_metadata
 from bookrefine.scripts.epub_safe import EPUB as EPUB_NS
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = REPO_ROOT / "bookrefine/scripts"
+from bookrefine.scripts.epub_workflow import edit_book
 
 MODIFIED = f".//{{{epub_safe.OPF}}}meta[@property='dcterms:modified']"
 EDITED_AT = "2026-11-25T00:00:01Z"
 
 
-def _metadata_example():
-    guide = (REPO_ROOT / "bookrefine/references/metadata.md").read_text(encoding="utf-8")
-    example = guide.split("## Edit a title", 1)[1].split("```python\n", 1)[1].split("```", 1)[0]
-    namespace = {"__name__": "metadata_example"}
-    exec(compile(example.replace("/abs/path/to/bookrefine/scripts", str(SCRIPTS)), "metadata.md", "exec"), namespace)
-    return namespace["edit_title"]
+def edit_title(src, out, title):
+    reports = out.with_suffix(".reports")
+    result = edit_book(
+        src,
+        out,
+        reports,
+        lambda source, output, report_dir: edit_metadata(source, output, report_dir, {"title": title}),
+    )
+    return result["action"] != "keep"
 
 
 def _find_element(node: etree._Element | etree._ElementTree, path: str) -> etree._Element:
@@ -99,7 +99,7 @@ def test_metadata_edit_preserves_labelled_navigation(tmp_path):
             b'<nav epub:type="toc">', b'<nav epub:type="toc" aria-labelledby="toc"><h2 id="toc">Contents</h2>'
         )
     epub_safe.replace_members(original, labelled, {nav: toc})
-    assert _metadata_example()(labelled, edited, "Verified title")
+    assert edit_title(labelled, edited, "Verified title")
     with ZipFile(edited) as archive:
         assert archive.read(nav) == toc
     before = epub_safe.run_epubcheck(labelled, root / "before.json")
@@ -108,16 +108,12 @@ def test_metadata_edit_preserves_labelled_navigation(tmp_path):
     epub_safe.assert_no_new_diagnostics(before, after)
 
 
-def test_unchanged_epub2_title_needs_no_migration(tmp_path):
-    root = tmp_path
-    source, output = root / "source.epub", root / "candidate.epub"
+def test_unchanged_epub2_title_migrates_by_default(tmp_path):
+    source, output = tmp_path / "source.epub", tmp_path / "candidate.epub"
     make_multichapter_epub2(source)
     digest = epub_safe.sha256_file(source)
-    edit_title = _metadata_example()
-    assert not edit_title(source, output, "旧版多章节测试书")
-    with pytest.raises(ValueError, match="Confirm EPUB 3"):
-        edit_title(source, output, "New title")
-    assert not output.exists()
+    assert edit_title(source, output, "旧版多章节测试书")
+    assert _read_opf_summary(output)["version"] == "3.0"
     assert epub_safe.sha256_file(source) == digest
 
 
@@ -129,7 +125,6 @@ def test_surgical_metadata_edit_changes_only_opf_and_preserves_all_other_resourc
     src_sha = epub_safe.sha256_file(src)
 
     opf_member = _read_opf_summary(src)["opf_member"]
-    edit_title = _metadata_example()
     assert not edit_title(src, out, "旧书名 Old Title")
     assert not out.exists()
     assert edit_title(src, out, "修订书名 Verified Title")
@@ -156,45 +151,32 @@ def test_surgical_metadata_edit_changes_only_opf_and_preserves_all_other_resourc
     )
     assert diff["changed"] == [opf_member]
 
-    with EPUB(out, generator_tag=False) as updated:
-        assert updated.metadata.title == "修订书名 Verified Title"
-        assert updated.metadata.language == "zh-CN"
-        assert updated.metadata.identifier == "urn:uuid:12345678-1234-5678-1234-567812345678"
+    summary = _read_opf_summary(out)
+    assert summary["title"] == "修订书名 Verified Title"
+    assert summary["language"] == "zh-CN"
+    assert summary["identifier"] == "urn:uuid:12345678-1234-5678-1234-567812345678"
     with ZipFile(out) as zf:
         opf_text = zf.read(opf_member).decode("utf-8")
         assert "Test Author 测试作者" in opf_text
         assert "Copyright 2026 Test Fixture" in opf_text
-        assert epub_safe.image_dimensions(zf.read("OPS/cover.png")) == (24, 36)
-        assert epub_safe.image_dimensions(zf.read("OPS/figure.png")) == (16, 16)
+        assert zf.read("OPS/cover.png") == make_valid_png(24, 36)
+        assert zf.read("OPS/figure.png") == make_valid_png(16, 16)
         ch1_text = zf.read("OPS/ch1.xhtml").decode("utf-8")
         assert "脚注内容" in ch1_text
         assert 'href="#ref1"' in ch1_text
 
-    out_lib = root / "edited-epublib.epub"
-    with EPUB(src, generator_tag=False) as book:
-        book.metadata.title = "High-Level Verified Title"
-        book.write(out_lib)
-    lib_diff = epub_safe.compare_epubs(src, out_lib, preserve_spine=True, preserve_text=True)
-    assert lib_diff["added"] == []
-    assert lib_diff["removed"] == []
-    assert set(lib_diff["changed"]).issubset({opf_member, epub_safe.CONTAINER})
-
     before = epub_safe.run_epubcheck(src, root / "before.json")
     after = epub_safe.run_epubcheck(out, root / "after.json")
-    after_lib = epub_safe.run_epubcheck(out_lib, root / "after-lib.json")
     epub_safe.assert_no_new_diagnostics(before, after)
-    epub_safe.assert_no_new_diagnostics(before, after_lib)
     assert not after.has_errors
-    assert not after_lib.has_errors
 
 
 @pytest.mark.parametrize("count", (0, 2))
-def test_metadata_example_rejects_duplicate_modified_and_restores_missing_entry(tmp_path, count):
+def test_metadata_rejects_duplicate_modified_and_restores_missing_entry(tmp_path, count):
     root = tmp_path
     src = root / "book.epub"
     make_bilingual_epub3(src)
     opf_member = _read_opf_summary(src)["opf_member"]
-    edit_title = _metadata_example()
     with ZipFile(src) as zf:
         opf = epub_safe.parse_xml(epub_safe.read_xml_member(zf, opf_member))
         timestamp = _find_element(opf, MODIFIED)
@@ -220,7 +202,7 @@ def test_metadata_example_rejects_duplicate_modified_and_restores_missing_entry(
         assert epub_safe.sha256_file(variant) == source_hash
 
 
-def test_metadata_example_requires_explicit_scope_for_multiple_titles(tmp_path):
+def test_metadata_requires_explicit_scope_for_multiple_titles(tmp_path):
     root = tmp_path
     src = root / "book.epub"
     make_bilingual_epub3(src)
@@ -236,11 +218,11 @@ def test_metadata_example_requires_explicit_scope_for_multiple_titles(tmp_path):
 
     out = root / "edited.epub"
     with pytest.raises(ValueError, match="Multiple dc:title entries"):
-        _metadata_example()(multiple, out, "New subtitle")
+        edit_title(multiple, out, "New subtitle")
     assert not out.exists()
 
 
-def test_epub2_and_epub3_surgical_body_editing_with_bs4_lxml(tmp_path):
+def test_epub2_and_epub3_surgical_body_editing_with_lxml(tmp_path):
     root = tmp_path
     src3 = root / "book3.epub"
     out3 = root / "edited3.epub"
@@ -251,14 +233,11 @@ def test_epub2_and_epub3_surgical_body_editing_with_bs4_lxml(tmp_path):
         original_opf = epub_safe.parse_xml(epub_safe.read_xml_member(zf, opf_member))
     _find_element(original_opf, MODIFIED).text = EDITED_AT
     expected_opf = etree.tostring(original_opf)
-    soup3 = BeautifulSoup(raw3, "xml")
-    em_node = soup3.find("em")
-    assert em_node is not None
-    for leaf in em_node.descendants:
-        if isinstance(leaf, str) and "错别字" in leaf:
-            leaf.replace_with(str(leaf).replace("错别字", "准确词", 1))
-            break
-    new3 = soup3.encode("utf-8")
+    document = epub_safe.parse_xml(raw3)
+    em_node = document.find(f".//{{{epub_safe.XHTML}}}em")
+    assert em_node is not None and em_node.text is not None
+    em_node.text = em_node.text.replace("错别字", "准确词", 1)
+    new3 = etree.tostring(document, encoding="utf-8")
     assert b"<em>" in new3
     assert b'href="#fn1"' in new3
     epub_safe.parse_xml(new3)
@@ -325,7 +304,6 @@ def test_epub2_to_epub_latest_three_stage_migration_and_metadata_edit(tmp_path):
     with ZipFile(migrated) as zf:
         assert hashlib.sha256(zf.read("OEBPS/cover.png")).hexdigest() == src_cover_sha
         assert hashlib.sha256(zf.read("OEBPS/toc.ncx")).hexdigest() == src_ncx_sha
-        assert epub_safe.image_dimensions(zf.read("OEBPS/cover.png")) == (20, 30)
 
         # Verify TOC hierarchy and real fragment targets in target XHTML docs.
         nav_root = epub_safe.parse_xml(zf.read("OEBPS/bookrefine-nav.xhtml")).getroot()
@@ -408,83 +386,6 @@ def test_epub2_to_epub_latest_three_stage_migration_and_metadata_edit(tmp_path):
     assert not ec_fin.has_errors
 
 
-def test_format_conversion_with_ebook_convert_retains_chapters_images_and_text(tmp_path):
-    converter = str(Path(sys.executable).with_name("ebook-convert"))
-    assert Path(converter).is_file(), f"ebook-convert CLI not found at {converter}"
-
-    root = tmp_path
-    (root / "illustration.png").write_bytes(make_valid_png(32, 32))
-    src_html = root / "draft.html"
-    src_html.write_text(
-        '<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8"/><title>转换测试 Converted</title></head>'
-        "<body>"
-        "<h1>第一章 Chapter One</h1>"
-        "<p>第一段中文正文与 English paragraph one.</p>"
-        '<p><img src="illustration.png" alt="Sample Illustration"/></p>'
-        "<h1>第二章 Chapter Two</h1>"
-        "<p>第二段中文正文与 English paragraph two.</p>"
-        "</body></html>",
-        encoding="utf-8",
-    )
-    out_epub = root / "converted.epub"
-    proc = subprocess.run(
-        [
-            converter,
-            str(src_html),
-            str(out_epub),
-            "--title",
-            "转换测试 Converted",
-            "--authors",
-            "Test Author",
-            "--language",
-            "zh",
-            "--epub-version",
-            "3",
-        ],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert proc.returncode == 0
-    assert out_epub.is_file() and out_epub.stat().st_size > 0
-
-    summary = _read_opf_summary(out_epub)
-    assert summary["version"] == "3.0"
-    assert summary["title"] == "转换测试 Converted"
-    assert summary["creator"] == "Test Author"
-    assert summary["language"].startswith("zh")
-
-    with out_epub.open("rb") as stream, ZipFile(stream) as zf:
-        names = epub_safe.check_zip(zf, stream)
-        spines, _, _, _ = epub_safe._spine_and_docs(zf, names, read_text=True, read_links=False)
-        spine_members = [m for _, _, seq in spines for m, _ in seq]
-        spine_text = "\n".join(BeautifulSoup(zf.read(m), "xml").get_text() for m in spine_members)
-        pos1 = spine_text.find("第一段中文正文")
-        pos2 = spine_text.find("第二段中文正文")
-        assert 0 <= pos1 < pos2, "Expected Chapter One content before Chapter Two content in spine"
-        assert "English paragraph one" in spine_text
-        assert "English paragraph two" in spine_text
-        png_members = [n for n in names if n.lower().endswith(".png")]
-        assert png_members, "Expected embedded PNG illustration to survive HTML -> EPUB conversion"
-        assert epub_safe.image_dimensions(zf.read(png_members[0])) == (32, 32)
-
-    # Verify EPUB -> TXT preserves body paragraphs (format-appropriate expectations).
-    out_txt = root / "converted.txt"
-    proc_txt = subprocess.run(
-        [converter, str(out_epub), str(out_txt)],
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert proc_txt.returncode == 0
-    txt_content = out_txt.read_text(encoding="utf-8")
-    assert "第一段中文正文" in txt_content
-    assert "English paragraph two" in txt_content
-
-    diag = epub_safe.run_epubcheck(out_epub, root / "converted-check.json")
-    assert not diag.occurrences
-
-
 def _runtime_requirements(requirements: str) -> dict[str, str]:
     return {
         canonicalize_name(requirement.name): str(requirement.specifier)
@@ -508,10 +409,10 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
             "bookrefine/agents/openai.yaml",
             "bookrefine/references/metadata.md",
             "bookrefine/references/editing.md",
-            "bookrefine/references/conversion.md",
             "bookrefine/references/validation.md",
             "bookrefine/references/weread.md",
             "bookrefine/scripts/weread/auth.py",
+            "bookrefine/scripts/weread/keychain.swift",
             "bookrefine/scripts/weread/client.py",
             "bookrefine/scripts/weread/cli.py",
             "bookrefine/scripts/epub_safe.py",
@@ -654,17 +555,6 @@ with patch.object(client.http.client, "HTTPSConnection") as connect:
     )
     assert json.loads(result.stdout) == {"title": "Offline fixture"}
 
-    cover_default = subprocess.run(
-        [str(bin_dir / "python"), "-m", "scripts.epub_workflow", "cover-plan"],
-        cwd=skill_dir,
-        env=standalone_env,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=30,
-    )
-    assert json.loads(cover_default.stdout)["action"] == "keep"
-
     work = root / "work"
     work.mkdir()
     src = work / "book.epub"
@@ -675,7 +565,6 @@ from zipfile import ZipFile
 import sys
 sys.path.insert(0, str(Path({str(skill_dir / "scripts")!r})))
 import epub_safe
-from bs4 import BeautifulSoup
 from lxml import etree
 
 work = Path({str(work)!r})
@@ -694,8 +583,8 @@ epub_safe.compare_epubs(src, meta_out, expected_changed={{opf_member}}, preserve
 
 with ZipFile(meta_out) as zf:
     raw = zf.read("OPS/ch1.xhtml")
-soup = BeautifulSoup(raw, "xml")
-assert any("独立包测试错别字" in p.get_text() for p in soup.select("p"))
+document = epub_safe.parse_xml(raw)
+assert "独立包测试错别字" in "".join(document.getroot().itertext())
 updated_ch = raw.replace("独立包测试错别字".encode(), "独立包已校对".encode(), 1)
 epub_safe.parse_xml(updated_ch)
 modified.text = "2026-11-25T00:00:02Z"
@@ -718,40 +607,3 @@ assert not a.has_errors
         check=True,
         timeout=120,
     )
-
-    html_in = work / "in.html"
-    html_in.write_text(
-        '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"/><title>Standalone</title></head>'
-        "<body><h1>Chapter 1</h1><p>Standalone convert body.</p></body></html>",
-        encoding="utf-8",
-    )
-    epub_out = work / "converted.epub"
-    subprocess.run(
-        [
-            str(bin_dir / "ebook-convert"),
-            str(html_in),
-            str(epub_out),
-            "--title",
-            "Standalone",
-            "--authors",
-            "Standalone Author",
-            "--language",
-            "en",
-            "--epub-version",
-            "3",
-        ],
-        cwd=extract_dir,
-        env=standalone_env,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=120,
-    )
-    assert epub_out.is_file() and epub_out.stat().st_size > 0
-    conv_summary = _read_opf_summary(epub_out)
-    assert conv_summary["version"] == "3.0"
-    assert conv_summary["title"] == "Standalone"
-    assert conv_summary["creator"] == "Standalone Author"
-    assert conv_summary["language"].startswith("en")
-    diag = epub_safe.run_epubcheck(epub_out, work / "ec-conv.json")
-    assert not diag.occurrences

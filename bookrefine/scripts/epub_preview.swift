@@ -1,9 +1,7 @@
 import AppKit
-import CoreML
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
-import Vision
 import WebKit
 
 let policy = "default-src 'none'; img-src bookrefine:; style-src bookrefine: 'unsafe-inline'; font-src bookrefine:; media-src bookrefine:; connect-src 'none'; form-action 'none'; base-uri 'none'"
@@ -17,8 +15,9 @@ let rasterMedia = [
 let maxPixels = 5_600_000
 let maxBytes = 16 * 1024 * 1024
 
-func inspectRaster(_ file: URL, mime: String, qr: Bool) throws -> [String: Any] {
+func inspectRaster(_ file: URL, mime: String, cover: Bool) throws -> [String: Any] {
     let invalid: (String) -> [String: Any] = { ["status": $0] }
+    let pixelLimit = cover ? 40_000_000 : maxPixels
     guard let mimeType = rasterMedia[mime],
           let length = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, length <= maxBytes,
           let source = CGImageSourceCreateWithURL(file as CFURL, nil),
@@ -29,7 +28,7 @@ func inspectRaster(_ file: URL, mime: String, qr: Bool) throws -> [String: Any] 
     if let properties = CGImageSourceCopyProperties(source, nil) as? [CFString: Any],
        let width = properties[kCGImagePropertyPixelWidth] as? Int,
        let height = properties[kCGImagePropertyPixelHeight] as? Int,
-       (width <= 0 || height <= 0 || width > maxPixels / height) {
+       (width <= 0 || height <= 0 || width > pixelLimit / height) {
         return invalid("image_limit")
     }
     let count = CGImageSourceGetCount(source)
@@ -41,13 +40,11 @@ func inspectRaster(_ file: URL, mime: String, qr: Bool) throws -> [String: Any] 
               let width = properties[kCGImagePropertyPixelWidth] as? Int,
               let height = properties[kCGImagePropertyPixelHeight] as? Int,
               width > 0, height > 0 else { return invalid("invalid_image") }
-        guard width <= maxPixels / height else { return invalid("image_limit") }
+        guard width <= pixelLimit / height else { return invalid("image_limit") }
         total += width * height
-        guard total <= 4 * maxPixels else { return invalid("image_limit") }
+        guard total <= (cover ? pixelLimit : 4 * pixelLimit) else { return invalid("image_limit") }
         frames.append((width, height))
     }
-    var qrCount = 0
-    var hosts = Set<String>()
     for (index, size) in frames.enumerated() {
         let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
         guard let image = CGImageSourceCreateImageAtIndex(source, index, options),
@@ -59,32 +56,9 @@ func inspectRaster(_ file: URL, mime: String, qr: Bool) throws -> [String: Any] 
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
               ) else { return invalid("invalid_image") }
         bitmap.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
-        if qr {
-            guard let decoded = bitmap.makeImage() else { return invalid("invalid_image") }
-            let request = VNDetectBarcodesRequest()
-            request.symbologies = [.qr]
-            for (stage, devices) in try request.supportedComputeStageDevices {
-                let cpu = devices.first { device in
-                    if case .cpu = device { return true }
-                    return false
-                }
-                if let cpu {
-                    request.setComputeDevice(cpu, for: stage)
-                }
-            }
-            try VNImageRequestHandler(cgImage: decoded).perform([request])
-            let results = request.results ?? []
-            qrCount += results.count
-            for result in results {
-                if let payload = result.payloadStringValue, let url = URLComponents(string: payload),
-                   let host = url.host, ["https", "http"].contains(url.scheme?.lowercased() ?? "") {
-                    hosts.insert(host)
-                }
-            }
-        }
     }
     return ["status": "ok", "dimensions": [frames[0].width, frames[0].height],
-            "frame_count": count, "qr_count": qrCount, "hosts": hosts.sorted()]
+            "frame_count": count]
 }
 
 final class LocalResources: NSObject, WKURLSchemeHandler {
@@ -267,7 +241,7 @@ func inspectLayout(root: URL, types: [String: String], members: [String]) throws
 }
 
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count >= 4, ["layout", "raster", "qr"].contains(args[0]) else { exit(2) }
+guard args.count >= 4, ["layout", "raster"].contains(args[0]) else { exit(2) }
 let directory = URL(fileURLWithPath: args[1], isDirectory: true).standardizedFileURL
 do {
     let types = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(fileURLWithPath: args[2])))
@@ -280,7 +254,7 @@ do {
             guard target.path.hasPrefix(directory.path + "/"), let mime = types[member] else {
                 return ["member": member, "status": "invalid_image"]
             }
-            let report = (try? inspectRaster(target, mime: mime, qr: args[0] == "qr")) ?? ["status": "scan_failed"]
+            let report = (try? inspectRaster(target, mime: mime, cover: args.dropFirst(4).contains(member))) ?? ["status": "scan_failed"]
             return report.merging(["member": member]) { value, _ in value }
         }
     }
