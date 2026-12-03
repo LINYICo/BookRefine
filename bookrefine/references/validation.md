@@ -41,7 +41,7 @@ Image I/O validates raster decoding. The cover safety limit is 40 million cumula
 
 Use [Safari MCP](https://webkit.org/blog/18136/introducing-the-safari-mcp-server-for-web-developers/) only if Swift WebKit cannot meet the task or resolve the problem, and only after explicit user approval for each use. Preview sanitized, isolated local content with scripts and remote requests blocked.
 
-Apple Books and VoiceOver acceptance is reserved for the user. Do not launch, control, or import books into either application for testing. Report document-based platform checks, EPUBCheck, integrity, and WebKit results separately.
+Report document-based platform checks, EPUBCheck, integrity, and WebKit results separately. The user can optionally inspect visual rendering in Apple Books.
 
 ## Safety helpers
 

@@ -29,7 +29,7 @@ def _toolchain(developer_dir: str, toolchains: str) -> tuple[str, tuple[str, ...
         env["TOOLCHAINS"] = toolchains
 
     def query(*args: str) -> str:
-        return subprocess.check_output([XCRUN, *args], env=env, timeout=30, text=True).strip()
+        return subprocess.check_output([XCRUN, *args], env=env, stderr=subprocess.PIPE, timeout=30, text=True).strip()
 
     compiler = query("--find", "swiftc")
     sdk = query("--sdk", "macosx", "--show-sdk-path")

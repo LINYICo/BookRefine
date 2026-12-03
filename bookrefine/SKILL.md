@@ -37,7 +37,7 @@ Run task commands with `.venv/bin/python`. Native helpers compile into the priva
 4. Keep the embedded cover unless the user explicitly selects a replacement.
 5. Apply [validation and delivery requirements](references/validation.md), including EPUBCheck, integrity checks, applicable Apple Books document requirements, and Swift WebKit layout checks.
 6. Use Safari MCP only when Swift WebKit cannot meet the task or resolve the layout issue. Obtain explicit approval before each use.
-7. Reserve actual Apple Books and VoiceOver testing for the user. Never launch or control either application for testing.
+7. Reserve optional visual checks in Apple Books for the user.
 
 ## Task guides
 

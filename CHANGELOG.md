@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixes
+
+- Keep Swift toolchain diagnostics out of structured command-line errors.
+
+### Removed
+
+- Remove read-aloud and VoiceOver testing from EPUB acceptance.
+
 ## 2.0.0 - 2026-12-03
 
 Require macOS 26 or later and CPython 3.15 or later. Use the current Swift toolchain, macOS SDK, and EPUBCheck.
