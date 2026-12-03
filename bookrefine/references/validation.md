@@ -28,14 +28,14 @@ The user determines cover quality and presentation. The cover exemption preclude
 
 ## Layout checks
 
-Use Swift WebKit as the primary checker:
+Use WebKit for SwiftUI as the primary checker:
 
 ```sh
 .venv/bin/python -m scripts.epub_workflow layout candidate.epub
 .venv/bin/python -m scripts.epub_workflow layout candidate.epub --member OPS/chapter.xhtml
 ```
 
-The command uses a temporary EPUB 3 baseline for EPUB 2 previews. It samples navigation and linear XHTML at 390 and 900 pixels, blocks publication scripts and external resource loads, and reports overflow, missing images, and incomplete checks. Review fixed layouts separately.
+The command uses a temporary EPUB 3 baseline for EPUB 2 previews. It uses WebPage with an undisplayed SwiftUI WebView host at 390 and 900 pixels. It requires the measured viewport to match the requested dimensions and reports incomplete checks otherwise. The local URL scheme, navigation policy, content rules, and content security policy restrict resource loads and publication scripts. Report overflow, missing images, and incomplete checks. Review fixed layouts separately.
 
 Image I/O validates raster decoding. The cover safety limit is 40 million cumulative decoded pixels. Staging bounds each resource to 16 MiB and each pass to 256 MiB.
 

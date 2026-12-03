@@ -6,10 +6,11 @@
 
 - Migrate EPUB 2 before editing, including metadata and cover updates.
 - Use native Security for WeChat Reading credentials and simplify metadata and user-selected cover editing.
-- Keep Swift WebKit as the primary layout checker. Require approval for optional Safari MCP diagnostics and reserve Apple Books and VoiceOver acceptance for the user.
+- Migrate layout inspection to WebPage and SwiftUI WebView with Swift concurrency and typed JSON reports. Require approval for optional Safari MCP diagnostics and reserve Apple Books and VoiceOver acceptance for the user.
 
 ### Optimizations
 
+- Compile and cache native helpers locally using source and toolchain fingerprints.
 - Reuse verified ZIP member digests during fidelity checks while verifying the full archive identities.
 - Avoid repeated reads of the existing cover and verify dependency consistency with uv.
 

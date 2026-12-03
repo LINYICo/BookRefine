@@ -11,7 +11,7 @@ Ask the user to obtain an [API key](https://weread.qq.com/r/weread-skills) and e
 .venv/bin/python -m scripts.weread.cli auth verify
 ```
 
-The client reads `WEREAD_API_KEY` first, then the macOS Keychain item `BookRefine.WeRead` / `api-key` through Security. Verification performs a book search. Use `auth clear` only with user approval; remove injected environment credentials at their source.
+The client reads `WEREAD_API_KEY` first, then the macOS Keychain item `BookRefine.WeRead` / `api-key` through Security. Verification performs a book search. The compiled native helper can prompt for Keychain access after a rebuild; approve access only for the trusted BookRefine helper. Use `auth clear` only with user approval; remove injected environment credentials at their source.
 
 ## Book queries
 

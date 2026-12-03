@@ -6,6 +6,8 @@ import subprocess
 import warnings
 from pathlib import Path
 
+from ..native import native_binary
+
 
 class WeReadError(Exception):
     """A diagnostic safe to display to the caller."""
@@ -28,7 +30,7 @@ def _credential(action: str, value: str | None = None) -> str | None:
     env.pop("WEREAD_API_KEY", None)
     try:
         result = subprocess.run(
-            ["/usr/bin/xcrun", "swift", str(script), action],
+            [str(native_binary(script)), action],
             input=value.encode() if value is not None else b"",
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

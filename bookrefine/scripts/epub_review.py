@@ -22,6 +22,7 @@ from .epub_safe import (
     single_package,
     tag,
 )
+from .native import native_binary
 
 MAX_CANDIDATE_SIZE = 16 * 1024**2
 MAX_PREVIEW_BYTES = 256 * 1024**2
@@ -239,12 +240,12 @@ def run_native(
         return []
     script = Path(__file__).with_name("epub_preview.swift")
     with TemporaryDirectory(prefix="bookrefine-native-") as folder:
-        manifest = Path(folder) / "types.json"
+        manifest = Path(folder) / "request.json"
         report = Path(folder) / "result.json"
-        manifest.write_text(json.dumps(types), encoding="utf-8")
+        manifest.write_text(json.dumps({"mode": mode, "types": types, "members": members}), encoding="utf-8")
         try:
             subprocess.run(
-                ["/usr/bin/xcrun", "swift", str(script), mode, str(stage), str(manifest), str(report), *members],
+                [str(native_binary(script)), str(stage), str(manifest), str(report)],
                 check=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

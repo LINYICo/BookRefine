@@ -2,7 +2,7 @@
 name: bookrefine
 description: Edit, migrate, and validate EPUBs on macOS. Use for metadata, covers, XHTML, navigation, footnotes, EPUB 3 migration, layout checks, and WeChat Reading book searches.
 license: MIT
-compatibility: macOS with uv, Swift, EPUBCheck, and Java.
+compatibility: macOS 26 or later with uv, Swift 6, the macOS SDK, EPUBCheck, and Java.
 metadata:
   version: "1.7.7"
 ---
@@ -27,7 +27,7 @@ Use the same commands for initial installation and authorized maintenance:
 epubcheck --version
 ```
 
-Run task commands with `.venv/bin/python`.
+Run task commands with `.venv/bin/python`. Native helpers compile on first use into the private `.native/` directory. The cache key includes the source, compiler, SDK, target, and macOS version. Remove this directory to force recompilation; it contains no credentials.
 
 ## Workflow
 

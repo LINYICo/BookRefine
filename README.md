@@ -14,7 +14,7 @@ BookRefine is a macOS agent skill for EPUB editing, EPUB 3 migration, and public
 | Category | Technology | Details |
 | --- | --- | --- |
 | Runtime | CPython, uv, lxml | Manage Python and process EPUB documents |
-| Native | Swift, WebKit, Image I/O, Security | Inspect layouts and images and manage credentials |
+| Native | Swift 6, WebKit for SwiftUI, Image I/O, Security | Inspect layouts and images and manage credentials |
 | Conformance | EPUBCheck, Java | Validate EPUB publications |
 | Metadata | WeChat Reading gateway | Retrieve book information |
 
@@ -25,7 +25,7 @@ flowchart TB
     Agent["Agent client"] --> Skill["BookRefine skill"]
     Skill --> EPUB["EPUB workflow"]
     EPUB --> Check["EPUBCheck and integrity checks"]
-    EPUB --> Native["Swift: WebKit and Image I/O"]
+    EPUB --> Native["Swift: WebPage and Image I/O"]
     Skill --> WeRead["WeChat Reading client"]
     WeRead --> Keychain["Swift: Security"]
     WeRead --> Gateway["WeChat Reading gateway"]
@@ -49,7 +49,7 @@ flowchart TB
 
 ## Installation
 
-Use macOS with the Swift toolchain and install uv and EPUBCheck with Homebrew. EPUBCheck requires Java.
+Use macOS 26 or later with the matching Swift 6 toolchain and SDK and install uv and EPUBCheck with Homebrew. EPUBCheck requires Java.
 
 ```sh
 brew install uv epubcheck

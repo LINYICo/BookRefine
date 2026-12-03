@@ -10,6 +10,11 @@ from bookrefine.scripts.weread import auth, cli, client
 KEY = "wrk-" + "fixture"
 
 
+@pytest.fixture(autouse=True)
+def fake_native_binary(monkeypatch, tmp_path):
+    monkeypatch.setattr(auth, "native_binary", lambda _: tmp_path / "keychain")
+
+
 def test_keychain_lifecycle_and_environment_precedence():
     with patch.dict(os.environ, {}, clear=True), patch.object(auth.subprocess, "run") as run:
         run.return_value.returncode = 0

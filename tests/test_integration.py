@@ -425,6 +425,7 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
             "bookrefine/scripts/epub_safe.py",
             "bookrefine/scripts/epub_migrate.py",
             "bookrefine/scripts/epub_preview.swift",
+            "bookrefine/scripts/native.py",
             "bookrefine/scripts/epub_review.py",
             "bookrefine/scripts/epub_workflow.py",
         }

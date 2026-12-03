@@ -1,6 +1,8 @@
 import AppKit
+import CoreGraphics
 import Foundation
 import ImageIO
+import SwiftUI
 import UniformTypeIdentifiers
 import WebKit
 
@@ -15,8 +17,57 @@ let rasterMedia = [
 let maxPixels = 5_600_000
 let maxBytes = 16 * 1024 * 1024
 
-func inspectRaster(_ file: URL, mime: String, cover: Bool) throws -> [String: Any] {
-    let invalid: (String) -> [String: Any] = { ["status": $0] }
+struct RasterReport: Codable, Sendable {
+    let member: String
+    let status: String
+    var dimensions: [Int]? = nil
+    var frame_count: Int? = nil
+}
+
+struct ImageMeasurement: Codable, Sendable {
+    let loaded: Bool
+    let width: Int
+    let height: Int
+}
+
+struct LayoutMeasurement: Codable, Sendable {
+    let viewport_width: Int
+    let content_width: Int
+    let viewport_height: Int
+    let content_height: Int
+    let viewport_escapes: Bool
+    let images: [ImageMeasurement]
+}
+
+struct LayoutReport: Encodable {
+    let member: String
+    let width: Int
+    let measurement: LayoutMeasurement?
+
+    enum CodingKeys: String, CodingKey {
+        case member, width, incomplete
+        case viewport_width, content_width, viewport_height, content_height, viewport_escapes, images
+    }
+
+    func encode(to encoder: any Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(member, forKey: .member)
+        try values.encode(width, forKey: .width)
+        guard let measurement else {
+            try values.encode(true, forKey: .incomplete)
+            return
+        }
+        try values.encode(measurement.viewport_width, forKey: .viewport_width)
+        try values.encode(measurement.content_width, forKey: .content_width)
+        try values.encode(measurement.viewport_height, forKey: .viewport_height)
+        try values.encode(measurement.content_height, forKey: .content_height)
+        try values.encode(measurement.viewport_escapes, forKey: .viewport_escapes)
+        try values.encode(measurement.images, forKey: .images)
+    }
+}
+
+func inspectRaster(_ file: URL, member: String, mime: String, cover: Bool) -> RasterReport {
+    let invalid: (String) -> RasterReport = { RasterReport(member: member, status: $0) }
     let pixelLimit = cover ? 40_000_000 : maxPixels
     guard let mimeType = rasterMedia[mime],
           let length = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, length <= maxBytes,
@@ -57,73 +108,86 @@ func inspectRaster(_ file: URL, mime: String, cover: Bool) throws -> [String: An
               ) else { return invalid("invalid_image") }
         bitmap.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))
     }
-    return ["status": "ok", "dimensions": [frames[0].width, frames[0].height],
-            "frame_count": count]
+    return RasterReport(member: member, status: "ok", dimensions: [frames[0].width, frames[0].height], frame_count: count)
 }
 
-final class LocalResources: NSObject, WKURLSchemeHandler {
+struct LocalResources: URLSchemeHandler {
     let root: URL
     let types: [String: String]
 
-    init(root: URL, types: [String: String]) {
-        self.root = root
-        self.types = types
+    func reply(for request: URLRequest) -> some AsyncSequence<URLSchemeTaskResult, any Error> {
+        AsyncThrowingStream { continuation in
+            guard let url = request.url, url.scheme == "bookrefine", url.host == "preview" else {
+                continuation.finish(throwing: URLError(.unsupportedURL))
+                return
+            }
+            let member = String(url.path.dropFirst())
+            let file = root.appendingPathComponent(member).standardizedFileURL
+            guard let mime = types[member], file.path.hasPrefix(root.path + "/"),
+                  let data = try? Data(contentsOf: file), data.count <= maxBytes else {
+                continuation.finish(throwing: URLError(.fileDoesNotExist))
+                return
+            }
+            guard let response = HTTPURLResponse(
+                url: url,
+                statusCode: 200,
+                httpVersion: nil,
+                headerFields: ["Content-Type": mime, "Content-Security-Policy": policy]
+            ) else {
+                continuation.finish(throwing: URLError(.cannotParseResponse))
+                return
+            }
+            continuation.yield(.response(response))
+            continuation.yield(.data(data))
+            continuation.finish()
+        }
     }
-
-    func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
-        guard let url = task.request.url, url.host == "preview" else {
-            task.didFailWithError(URLError(.unsupportedURL))
-            return
-        }
-        let member = String(url.path.dropFirst())
-        let file = root.appendingPathComponent(member).standardizedFileURL
-        guard let mime = types[member], file.path.hasPrefix(root.path + "/"),
-              let data = try? Data(contentsOf: file) else {
-            task.didFailWithError(URLError(.fileDoesNotExist))
-            return
-        }
-        guard let response = HTTPURLResponse(
-            url: url,
-            statusCode: 200,
-            httpVersion: nil,
-            headerFields: ["Content-Type": mime, "Content-Security-Policy": policy]
-        ) else {
-            task.didFailWithError(URLError(.cannotParseResponse))
-            return
-        }
-        task.didReceive(response)
-        task.didReceive(data)
-        task.didFinish()
-    }
-
-    func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
 }
 
-final class LayoutView: NSObject, WKNavigationDelegate {
-    let view: WKWebView
-    var result: [String: Any]?
-    var failed = false
-    var expectedDocument: URL?
+@MainActor
+struct LocalNavigation: WebPage.NavigationDeciding {
+    let document: URL
 
-    init(width: Int, height: Int, resources: LocalResources, blocker: WKContentRuleList) {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.defaultWebpagePreferences.allowsContentJavaScript = false
-        configuration.setURLSchemeHandler(resources, forURLScheme: "bookrefine")
-        configuration.userContentController.add(blocker)
-        view = WKWebView(frame: NSRect(x: 0, y: 0, width: width, height: height), configuration: configuration)
-        super.init()
-        view.navigationDelegate = self
+    func decidePolicy(for action: WebPage.NavigationAction,
+                      preferences: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
+        preferences.allowsContentJavaScript = false
+        return action.request.url == document && action.target?.isMainFrame == true && !action.shouldPerformDownload
+            ? .allow : .cancel
     }
+}
 
-    func webView(_ webView: WKWebView, decidePolicyFor navigation: WKNavigationAction,
-                 decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-        let url = navigation.request.url
-        decisionHandler(url == expectedDocument && navigation.targetFrame?.isMainFrame == true ? .allow : .cancel)
+@MainActor
+func measurePage(_ url: URL, width: Int, resources: LocalResources, blocker: WKContentRuleList) async -> LayoutMeasurement? {
+    var configuration = WebPage.Configuration()
+    configuration.websiteDataStore = .nonPersistent()
+    configuration.defaultNavigationPreferences.allowsContentJavaScript = false
+    guard let scheme = URLScheme("bookrefine") else { return nil }
+    configuration.urlSchemeHandlers[scheme] = resources
+    configuration.userContentController.add(blocker)
+    let page = WebPage(configuration: configuration, navigationDecider: LocalNavigation(document: url))
+    let size = NSSize(width: CGFloat(width), height: 780)
+    let host = NSHostingView(rootView: WebView(page).frame(width: size.width, height: size.height))
+    let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
+                          backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = host
+    window.setContentSize(size)
+    host.frame = NSRect(origin: .zero, size: size)
+    host.layoutSubtreeIfNeeded()
+    defer {
+        page.stopLoading()
+        window.contentView = nil
+        window.close()
     }
-
-    func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        webView.callAsyncJavaScript("""
+    let work = Task { @MainActor () -> LayoutMeasurement? in
+        do {
+            for try await _ in page.load(URLRequest(url: url)) {
+                try Task.checkCancellation()
+            }
+            try Task.checkCancellation()
+            guard page.url == url else { return nil }
+            let result = try await page.callJavaScript("""
+          if (window.innerWidth !== expectedWidth || window.innerHeight !== expectedHeight) return null;
           const root = document.documentElement;
           const body = document.body;
           if (root.localName !== 'html' || !body || body.localName !== 'body') return null;
@@ -147,6 +211,7 @@ final class LayoutView: NSObject, WKNavigationDelegate {
             return {loaded, width: Math.ceil(box.width), height: Math.ceil(box.height)};
           }));
           await document.fonts.ready;
+          if (window.innerWidth !== expectedWidth || window.innerHeight !== expectedHeight) return null;
           const viewportWidth = root.clientWidth;
           const viewportEscapes = Array.from(body.querySelectorAll('img, svg, table, pre')).some(element => {
             const box = element.getBoundingClientRect();
@@ -160,47 +225,35 @@ final class LayoutView: NSObject, WKNavigationDelegate {
             }
             return box.left < -1 || box.right > viewportWidth + 1;
           });
-          return {
+          return JSON.stringify({
             viewport_width: viewportWidth,
             content_width: Math.max(root.scrollWidth, body.scrollWidth),
             viewport_height: window.innerHeight,
             content_height: Math.max(root.scrollHeight, body.scrollHeight),
             viewport_escapes: viewportEscapes,
             images: images
-          };
-        """, arguments: [:], in: nil, in: .defaultClient) { [weak self] outcome in
-            switch outcome {
-            case .success(let value):
-                self?.result = value as? [String: Any]
-                self?.failed = self?.result == nil
-            case .failure:
-                self?.failed = true
-            }
+          });
+        """, arguments: ["expectedWidth": width, "expectedHeight": 780], contentWorld: .defaultClient)
+            try Task.checkCancellation()
+            guard let json = result as? String else { return nil }
+            return try JSONDecoder().decode(LayoutMeasurement.self, from: Data(json.utf8))
+        } catch {
+            return nil
         }
     }
-
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        failed = true
+    let timeout = Task { @MainActor in
+        do { try await Task.sleep(for: .seconds(8)) } catch { return }
+        work.cancel()
+        page.stopLoading()
     }
-
-    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        failed = true
-    }
-
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        failed = true
-    }
+    defer { timeout.cancel() }
+    return await work.value
 }
 
-func waitUntil(seconds: TimeInterval, done: () -> Bool) {
-    let deadline = Date().addingTimeInterval(seconds)
-    while !done() && Date() < deadline {
-        RunLoop.main.run(until: Date().addingTimeInterval(0.02))
-    }
-}
-
-func inspectLayout(root: URL, types: [String: String], members: [String]) throws -> [[String: Any]] {
+@MainActor
+func inspectLayout(root: URL, types: [String: String], members: [String]) async throws -> [LayoutReport] {
     _ = NSApplication.shared
+    NSApplication.shared.setActivationPolicy(.prohibited)
     let rules = """
     [
       {"trigger":{"url-filter":"^http"},"action":{"type":"block"}},
@@ -210,58 +263,55 @@ func inspectLayout(root: URL, types: [String: String], members: [String]) throws
     ]
     """
     let rulePath = root.deletingLastPathComponent().appendingPathComponent("rules")
-    let store = WKContentRuleListStore(url: rulePath)
-    var blocker: WKContentRuleList?
-    var compiled = false
-    store?.compileContentRuleList(forIdentifier: "offline", encodedContentRuleList: rules) { result, _ in
-        blocker = result
-        compiled = true
-    }
-    waitUntil(seconds: 12) { compiled }
-    guard let blocker else { throw URLError(.cannotLoadFromNetwork) }
+    guard let store = WKContentRuleListStore(url: rulePath),
+          let blocker = try await store.compileContentRuleList(forIdentifier: "offline", encodedContentRuleList: rules)
+    else { throw URLError(.cannotLoadFromNetwork) }
     let resources = LocalResources(root: root, types: types)
-    var checks: [[String: Any]] = []
+    var checks: [LayoutReport] = []
     for member in members {
         for width in [390, 900] {
-            let reader = LayoutView(width: width, height: 780, resources: resources, blocker: blocker)
             var location = URLComponents()
             location.scheme = "bookrefine"
             location.host = "preview"
             location.path = "/" + member
             guard let url = location.url else { throw URLError(.badURL) }
-            reader.expectedDocument = url
-            reader.view.load(URLRequest(url: url))
-            waitUntil(seconds: 8) { reader.result != nil || reader.failed }
-            var result = reader.result ?? ["incomplete": true]
-            result["member"] = member
-            result["width"] = width
-            checks.append(result)
+            let measurement = await measurePage(url, width: width, resources: resources, blocker: blocker)
+            checks.append(LayoutReport(member: member, width: width, measurement: measurement))
         }
     }
     return checks
 }
 
+struct PreviewRequest: Decodable {
+    enum Mode: String, Decodable { case layout, raster }
+    let mode: Mode
+    let types: [String: String]
+    let members: [String]
+}
+
 let args = Array(CommandLine.arguments.dropFirst())
-guard args.count >= 4, ["layout", "raster"].contains(args[0]) else { exit(2) }
-let directory = URL(fileURLWithPath: args[1], isDirectory: true).standardizedFileURL
+guard args.count == 3 else { exit(2) }
+let directory = URL(fileURLWithPath: args[0], isDirectory: true).standardizedFileURL
 do {
-    let types = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: URL(fileURLWithPath: args[2])))
-    let result: [[String: Any]]
-    if args[0] == "layout" {
-        result = try inspectLayout(root: directory, types: types, members: Array(args.dropFirst(4)))
+    let request = try JSONDecoder().decode(PreviewRequest.self, from: Data(contentsOf: URL(fileURLWithPath: args[1])))
+    let types = request.types
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.sortedKeys]
+    let report: Data
+    if request.mode == .layout {
+        report = try encoder.encode(await inspectLayout(root: directory, types: types, members: request.members))
     } else {
-        result = types.keys.sorted().map { member in
+        let result = types.keys.sorted().map { member in
             let target = directory.appendingPathComponent(member).standardizedFileURL
             guard target.path.hasPrefix(directory.path + "/"), let mime = types[member] else {
-                return ["member": member, "status": "invalid_image"]
+                return RasterReport(member: member, status: "invalid_image")
             }
-            let report = (try? inspectRaster(target, mime: mime, cover: args.dropFirst(4).contains(member))) ?? ["status": "scan_failed"]
-            return report.merging(["member": member]) { value, _ in value }
+            return inspectRaster(target, member: member, mime: mime, cover: request.members.contains(member))
         }
+        report = try encoder.encode(result)
     }
-    let report = try JSONSerialization.data(withJSONObject: result, options: [.sortedKeys])
-    try report.write(to: URL(fileURLWithPath: args[3]), options: .atomic)
+    try report.write(to: URL(fileURLWithPath: args[2]), options: .atomic)
 } catch {
-    FileHandle.standardError.write(Data("Native EPUB check failed\n".utf8))
+    try? FileHandle.standardError.write(contentsOf: Data("Native EPUB check failed\n".utf8))
     exit(1)
 }

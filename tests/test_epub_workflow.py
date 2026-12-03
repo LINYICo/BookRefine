@@ -162,10 +162,14 @@ def test_layout_reports_fixed_page_and_pixel_limit(tmp_path):
 
 
 def test_native_report_does_not_use_framework_stdout(tmp_path, monkeypatch):
+    monkeypatch.setattr("bookrefine.scripts.epub_review.native_binary", lambda _: tmp_path / "preview")
+
     def noisy_framework(argv, **options):
         assert options["stdout"] == subprocess.DEVNULL
         assert options["stderr"] == subprocess.DEVNULL
-        Path(argv[6]).write_text('[{"member":"image.png","status":"ok","dimensions":[1,2],"frame_count":1}]')
+        request = json.loads(Path(argv[2]).read_text())
+        assert request == {"mode": "raster", "types": {"image.png": "image/png"}, "members": []}
+        Path(argv[3]).write_text('[{"member":"image.png","status":"ok","dimensions":[1,2],"frame_count":1}]')
 
     monkeypatch.setattr(subprocess, "run", noisy_framework)
     assert run_native("raster", tmp_path, {"image.png": "image/png"}) == [

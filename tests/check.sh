@@ -64,8 +64,8 @@ python=bookrefine/.venv/bin/python
 ty=bookrefine/.venv/bin/ty
 "$ty" check --project bookrefine --python "$snapshot/bookrefine/.venv" --error-on-warning bookrefine/scripts tests
 sh -n tests/check.sh
-xcrun swiftc -typecheck bookrefine/scripts/epub_preview.swift
-xcrun swiftc -typecheck bookrefine/scripts/weread/keychain.swift
+xcrun swiftc -swift-version 6 -typecheck bookrefine/scripts/epub_preview.swift
+xcrun swiftc -swift-version 6 -typecheck bookrefine/scripts/weread/keychain.swift
 
 version=$("$python" -I -c 'import tomllib; from pathlib import Path; print(tomllib.loads(Path("bookrefine/pyproject.toml").read_text())["project"]["version"])')
 grep -Fxq "  version: \"$version\"" bookrefine/SKILL.md
