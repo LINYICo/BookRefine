@@ -1,0 +1,24 @@
+name: Native evaluation
+on:
+  push:
+    branches: [main]
+    paths:
+      - tests/preview_candidate.swift
+      - tests/webpage_probe.swift
+      - tests/native_evaluation.py
+      - .github/workflows/native-evaluation.yml
+permissions:
+  contents: read
+jobs:
+  evaluate:
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compare native implementations
+        run: |
+          sw_vers
+          xcrun swift --version
+          python3 tests/native_evaluation.py
