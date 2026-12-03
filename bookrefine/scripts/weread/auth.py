@@ -6,6 +6,7 @@ import subprocess
 import warnings
 from pathlib import Path
 
+
 class WeReadError(Exception):
     """A diagnostic safe to display to the caller."""
 
