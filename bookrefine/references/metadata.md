@@ -1,29 +1,25 @@
 # EPUB metadata and covers
 
-## Verify metadata
-
-Use [WeChat Reading](weread.md) or a publisher or library catalog to verify the edition and requested fields. Resolve discrepancies before editing. Preserve identifiers, contributors, refinements, rights, and attribution. Keep dates for different editions in their original contexts.
-
 ## Edit metadata
 
-Use an unused output and report directory. The command accepts verified values for `title`, `creator`, `language`, `publisher`, `description`, and `date`. Review ambiguous or complex entries individually.
+Verify the edition and requested fields with [WeChat Reading](weread.md), the copyright page, or a publisher or library catalog. Resolve discrepancies before editing. Preserve identifiers, contributor roles, refinements, rights, and attribution.
 
 ```sh
 .venv/bin/python -m scripts.epub_workflow metadata source.epub candidate.epub \
   --title "Verified title" --reports metadata-reports
 ```
 
-The command migrates EPUB 2 before editing, updates the EPUB 3 modification timestamp, and validates the result. For an unchanged EPUB 3 edit, it keeps the original without creating a candidate.
-
-For other metadata fields, use the bounded XML helpers and preserve unrelated content. Use the [delivery checks](validation.md#candidate-files-and-delivery).
+Supported fields are `title`, `creator`, `language`, `publisher`, `description`, and `date`. Use the [editing helpers](editing.md) for ambiguous, complex, or other metadata. The command updates the modification timestamp when editing and creates no candidate for an unchanged EPUB 3.
 
 ## Replace a cover
 
-Keep the existing cover unless the user requests replacement and selects an image. The user determines its resolution, appearance, and source. BookRefine does not impose platform cover specifications.
+The user selects the replacement image and determines its appearance and resolution. Keep the embedded cover by default.
 
 ```sh
 .venv/bin/python -m scripts.epub_workflow replace-cover source.epub candidate.epub \
   --image selected.png --reports cover-reports
 ```
 
-The command verifies that the selected JPEG or PNG decodes as a single image, applies resource safety limits, and replaces the declared cover when the media type matches. For other formats or a different cover structure, confirm the intended member and edit the related manifest and XHTML explicitly. Preserve other resources and validate the result.
+Use a single-frame JPEG or PNG matching the declared cover media type. The command validates decoding and applies resource safety limits. For different formats or cover structures, edit the related manifest and XHTML explicitly.
+
+Both commands migrate EPUB 2 automatically and apply the [delivery checks](validation.md#candidate-files-and-delivery).

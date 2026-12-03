@@ -135,6 +135,16 @@ def test_webkit_measures_scroll_and_missing_svg_and_blocks_requests(tmp_path):
     assert any(img["loaded"] and img["width"] == 700 for img in narrow["images"])
 
 
+def test_cover_reference_in_body_does_not_exempt_chapter(tmp_path):
+    raw = tmp_path / "raw.epub"
+    source = tmp_path / "preview.epub"
+    make_bilingual_epub3(raw)
+    amend_book(raw, source, chapter='<img alt="Cover" style="width:700px" src="cover.png"/>')
+    result = check_layout(source, ["OPS/ch1.xhtml"])
+    assert result["cover_page"] is None
+    assert result["status"] == "review"
+
+
 def test_layout_reports_fixed_page_and_pixel_limit(tmp_path):
     raw = tmp_path / "raw.epub"
     fixed = tmp_path / "fixed.epub"

@@ -38,7 +38,9 @@ PREVIEW_TYPES = RASTER_TYPES | {
 }
 
 
-def replace_cover(source: Path, output: Path, report_dir: Path, image: Path) -> dict:
+def replace_cover(
+    source: Path, output: Path, report_dir: Path, image: Path, *, allow_existing_diagnostics: bool = False
+) -> dict:
     if not image.is_file():
         raise ValueError("Supply a user-selected local cover image")
     with image.open("rb") as stream:
@@ -75,11 +77,15 @@ def replace_cover(source: Path, output: Path, report_dir: Path, image: Path) -> 
         set_modified(metadata)
         replacements = {member: data, package: serialize(root)}
         replacements = {name: value for name, value in replacements.items() if archive.read(name) != value}
-    epub_safe.validate_edit(source, output, report_dir, "cover", digest, replacements)
-    return {"action": "replace", "output": str(output)}
+    result = epub_safe.validate_edit(
+        source, output, report_dir, "cover", digest, replacements, allow_existing_diagnostics=allow_existing_diagnostics
+    )
+    return {"action": "replace", "output": str(output), "residual_diagnostics": result["residual_diagnostics"]}
 
 
-def edit_metadata(source: Path, output: Path, report_dir: Path, fields: dict[str, str]) -> dict:
+def edit_metadata(
+    source: Path, output: Path, report_dir: Path, fields: dict[str, str], *, allow_existing_diagnostics: bool = False
+) -> dict:
     allowed = {"title", "creator", "language", "publisher", "description", "date"}
     if not fields or not fields.keys() <= allowed or any(not value.strip() for value in fields.values()):
         raise ValueError("Supply verified, nonempty metadata fields")
@@ -105,8 +111,16 @@ def edit_metadata(source: Path, output: Path, report_dir: Path, fields: dict[str
             return {"action": "keep"}
         set_modified(metadata)
         replacements = {package: serialize(root)}
-    epub_safe.validate_edit(source, output, report_dir, "metadata", digest, replacements)
-    return {"action": "edit", "output": str(output)}
+    result = epub_safe.validate_edit(
+        source,
+        output,
+        report_dir,
+        "metadata",
+        digest,
+        replacements,
+        allow_existing_diagnostics=allow_existing_diagnostics,
+    )
+    return {"action": "edit", "output": str(output), "residual_diagnostics": result["residual_diagnostics"]}
 
 
 def stage_members(archive: ZipFile, root: Path, types: dict[str, str]) -> list[str]:
@@ -180,9 +194,12 @@ def identify_cover(
     if cover_image:
         for member in docs.values():
             doc = epub_safe.parse_xml(epub_safe.read_xml_member(archive, member))
-            for element in doc.iter():
-                if (href := image_reference(element)) and local_reference(member, href) == (cover_image, ""):
-                    return member
+            body = required(doc.getroot(), tag(XHTML, "body"))
+            if "".join(body.itertext()).strip():
+                continue
+            images = [local_reference(member, href) for node in body.iter() if (href := image_reference(node))]
+            if images == [(cover_image, "")]:
+                return member
     return None
 
 
@@ -233,6 +250,7 @@ def check_layout(source: Path, members: list[str]) -> dict:
                 or (fixed_default and "rendition:layout-reflowable" not in ref.get("properties", "").split())
             )
         }
+        ordered = [member for member in ordered if member != cover]
         default = [nav, ordered[0], ordered[len(ordered) // 2], ordered[-1]] if ordered else [nav]
         chosen = list(dict.fromkeys(members or [entry for entry in default if entry]))
         if not chosen or len(chosen) > 12 or not set(chosen) <= set(docs.values()):

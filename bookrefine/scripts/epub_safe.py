@@ -721,6 +721,7 @@ def validate_edit(
     replacements: dict[str, bytes],
     *,
     additions: dict[str, bytes] | None = None,
+    allow_existing_diagnostics: bool = False,
 ) -> dict:
     if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
         raise ValueError("Choose an unused .epub destination")
@@ -742,8 +743,9 @@ def validate_edit(
             raise ValueError("Could not verify all spine documents")
         after = run_epubcheck(candidate, report_dir / f"{phase}.json")
         assert_no_new_diagnostics(before, after)
-        if after.occurrences:
-            raise ValueError(f"{phase.capitalize()} has residual EPUBCheck diagnostics")
+        if after.occurrences and (not allow_existing_diagnostics or phase == "migration"):
+            raise ValueError(f"{phase.capitalize()} has residual EPUBCheck diagnostics; review reports before delivery")
+        comparison["residual_diagnostics"] = sum(after.occurrences.values())
         if result["source_sha256"] != digest or sha256_file(source) != digest:
             raise ValueError("Source EPUB changed during editing")
         output.hardlink_to(candidate)

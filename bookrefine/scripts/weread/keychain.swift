@@ -17,10 +17,16 @@ case "get":
     let status = SecItemCopyMatching(lookup as CFDictionary, &result)
     if status == errSecItemNotFound { exit(3) }
     guard status == errSecSuccess, let data = result as? Data else { exit(1) }
-    FileHandle.standardOutput.write(data)
+    do { try FileHandle.standardOutput.write(contentsOf: data) } catch { exit(1) }
 case "set":
-    guard let data = try? FileHandle.standardInput.read(upToCount: 4097),
-          !data.isEmpty, data.count <= 4096,
+    var data = Data()
+    do {
+        while data.count <= 4096,
+              let chunk = try FileHandle.standardInput.read(upToCount: 4097 - data.count), !chunk.isEmpty {
+            data.append(chunk)
+        }
+    } catch { exit(1) }
+    guard !data.isEmpty, data.count <= 4096,
           let key = String(data: data, encoding: .utf8),
           key.hasPrefix("wrk-"), key.count > 4,
           key.utf8.allSatisfy({ (33...126).contains($0) }) else { exit(2) }

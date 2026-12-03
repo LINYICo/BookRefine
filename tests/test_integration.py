@@ -99,10 +99,17 @@ def test_metadata_edit_preserves_labelled_navigation(tmp_path):
             b'<nav epub:type="toc">', b'<nav epub:type="toc" aria-labelledby="toc"><h2 id="toc">Contents</h2>'
         )
     epub_safe.replace_members(original, labelled, {nav: toc})
-    assert edit_title(labelled, edited, "Verified title")
+    before = epub_safe.run_epubcheck(labelled, root / "before.json")
+    if before.occurrences:
+        with pytest.raises(ValueError, match="residual EPUBCheck diagnostics"):
+            edit_title(labelled, root / "strict.epub", "Verified title")
+        assert not (root / "strict.epub").exists()
+    result = edit_metadata(
+        labelled, edited, root / "approved", {"title": "Verified title"}, allow_existing_diagnostics=True
+    )
+    assert result["residual_diagnostics"] == sum(before.occurrences.values())
     with ZipFile(edited) as archive:
         assert archive.read(nav) == toc
-    before = epub_safe.run_epubcheck(labelled, root / "before.json")
     after = epub_safe.run_epubcheck(edited, root / "after.json")
     assert before.occurrences == after.occurrences
     epub_safe.assert_no_new_diagnostics(before, after)
@@ -443,15 +450,14 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
 
     assert not (skill_dir / ".venv").exists()
     assert not (skill_dir / ".uv-python").exists()
-    setup = guide.split("### First installation", 1)[1].split("```sh\n", 1)[1].split("```", 1)[0]
+    setup = guide.split("## Runtime", 1)[1].split("```sh\n", 1)[1].split("```", 1)[0]
     subprocess.run(["sh", "-eu", "-c", setup], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
     subprocess.run(["uv", "sync", "--locked", "--check"], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
 
     subprocess.run(
         ["uv", "sync", "--locked", "--group", "dev"], cwd=skill_dir, env=standalone_env, check=True, timeout=180
     )
-    maintenance = guide.split("### Authorized maintenance", 1)[1].split("```sh\n", 1)[1].split("```", 1)[0]
-    subprocess.run(["sh", "-eu", "-c", maintenance], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
+    subprocess.run(["sh", "-eu", "-c", setup], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
     subprocess.run(["uv", "sync", "--locked", "--check"], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
 
     bin_dir = skill_dir / ".venv/bin"

@@ -146,6 +146,7 @@ final class LayoutView: NSObject, WKNavigationDelegate {
             const box = element.getBoundingClientRect();
             return {loaded, width: Math.ceil(box.width), height: Math.ceil(box.height)};
           }));
+          await document.fonts.ready;
           const viewportWidth = root.clientWidth;
           const viewportEscapes = Array.from(body.querySelectorAll('img, svg, table, pre')).some(element => {
             const box = element.getBoundingClientRect();

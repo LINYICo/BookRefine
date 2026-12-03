@@ -16,13 +16,13 @@ from .epub_safe import checked_epub, sha256_file, single_package
 def edit_book(source: Path, output: Path, reports: Path, operation: Callable[[Path, Path, Path], dict]) -> dict:
     if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
         raise ValueError("Choose an unused .epub destination")
-    digest = sha256_file(source)
     with checked_epub(source) as archive:
         version = single_package(archive)[1].get("version")
     if version == "3.0":
         return operation(source, output, reports)
     if version != "2.0":
         raise ValueError("Unsupported EPUB version")
+    digest = sha256_file(source)
     with TemporaryDirectory(prefix=".bookrefine-migrate-", dir=output.parent) as folder:
         baseline = Path(folder) / "baseline.epub"
         candidate = Path(folder) / "candidate.epub"
@@ -60,6 +60,8 @@ def main(argv=None):
         edit.add_argument("source", type=Path)
         edit.add_argument("output", type=Path)
         edit.add_argument("--reports", type=Path, required=True)
+        if name != "migrate":
+            edit.add_argument("--allow-existing-diagnostics", action="store_true")
         if name == "replace-cover":
             edit.add_argument("--image", type=Path, required=True)
         elif name == "metadata":
@@ -79,7 +81,9 @@ def main(argv=None):
                 args.source,
                 args.output,
                 args.reports,
-                lambda source, output, reports: replace_cover(source, output, reports, args.image),
+                lambda source, output, reports: replace_cover(
+                    source, output, reports, args.image, allow_existing_diagnostics=args.allow_existing_diagnostics
+                ),
             )
         else:
             fields = {
@@ -91,7 +95,9 @@ def main(argv=None):
                 args.source,
                 args.output,
                 args.reports,
-                lambda source, output, reports: edit_metadata(source, output, reports, fields),
+                lambda source, output, reports: edit_metadata(
+                    source, output, reports, fields, allow_existing_diagnostics=args.allow_existing_diagnostics
+                ),
             )
     except (ValueError, OSError, BadZipFile, KeyError, TypeError, etree.XMLSyntaxError) as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)

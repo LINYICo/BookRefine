@@ -2,54 +2,52 @@
 
 ## Candidate files and delivery
 
-1. Choose an unused destination. Record the source SHA-256 and create a private `TemporaryDirectory` beside the destination for the candidate and reports.
-2. Verify the authorized changes, source digest, and applicable EPUBCheck results. Deliver the verified regular file with `os.link(candidate, destination)`. Stop if the destination exists, including a dangling symlink, or the filesystem lacks hard-link support.
-3. Save requested reports before the staging directory is removed.
+Use an unused output and report directory. Preserve the original and record its SHA-256. Stage edits in a private temporary directory beside the destination. Verify the authorized member changes, reading order, text, links, and source digest before publishing the candidate with a hard link. Never overwrite an existing destination.
+
+For migration, compare the original with the EPUB 3 baseline, then compare that baseline with the edited candidate. Report changes and unsupported checks. Preserve raw validation reports.
 
 ## EPUBCheck
 
-Use the latest stable EPUBCheck. Skip validation for inspection or an unchanged edit unless requested. For a changed EPUB, check the source and candidate with the same validator version and fresh report paths. Reuse a source report only if the source bytes and validator version match.
+Use the latest stable [EPUBCheck](https://www.w3.org/publishing/epubcheck/). Validate the source and candidate using the same version. Reject incomplete, oversized, or malformed reports and any new diagnostic occurrences.
 
-Use `assert_no_new_diagnostics(before, after)` to reject new fatal errors, errors, warnings, or additional occurrences. Identify unresolved publication errors and confirmed validator defects in the report. The built-in migration, metadata, and cover commands require zero residual diagnostics. For a manually staged targeted edit, obtain approval for residual findings before delivery.
+Migration requires a clean candidate. Metadata and cover edits also require a clean candidate by default. If the source already has diagnostics, review the raw reports. Preserve valid markup when a validator defect is documented, such as [navigation ARIA labels](https://github.com/w3c/epubcheck/issues/1726).
 
-Require a complete run with zero fatal errors, errors, and warnings to claim conformance or deliver a new EPUB without an EPUB baseline. Withhold the candidate if this rule fails. A missing, malformed, or oversized report is incomplete.
+After the user explicitly approves the remaining diagnostics, rerun the metadata or cover command with fresh report paths and `--allow-existing-diagnostics`. This permits only existing diagnostic occurrences and does not bypass integrity checks. Report the residual count and do not claim full conformance. The option does not apply to migration.
 
-Keep the raw JSON. Use Python to inspect diagnostic IDs, severities, messages, and locations.
+## Apple Books requirements
 
-## Three-stage verification
+Apply the [Apple Books Asset Guide](https://help.apple.com/itc/booksassetguide/en.lproj/static.html) and [EPUB Accessibility](https://www.w3.org/TR/epub-a11y-11/). Apple Books documents support for EPUB 3.3. Review the following when relevant:
 
-For migration, compare the source with the migrated baseline for text, reading order, metadata, assets, and navigation. Compare the baseline with the candidate for the exact authorized changes, including the OPF timestamp. For a direct edit, compare the source with the candidate.
+- [Navigation](https://help.apple.com/itc/booksassetguide/en.lproj/itc0f175a5b9.html): include a table of contents, preserve landmarks and valid targets.
+- [Fonts](https://help.apple.com/itc/booksassetguide/en.lproj/itcb303b7bb5.html): leave main-text size unset or use `1em`; declare embedded fonts in the OPF and CSS.
+- [Text directions](https://help.apple.com/itc/booksassetguide/en.lproj/itc7e9ec52f7.html): preserve reading progression and apply the appropriate writing mode to the HTML or body element.
+- [Interior images](https://help.apple.com/itc/booksassetguide/en.lproj/itca71ad3c33.html): preserve proportions and respect the 5.6-million-pixel limit for non-cover images.
+- [Accessibility](https://help.apple.com/itc/booksassetguide/en.lproj/itcc20886c20.html): preserve semantic structure, accessible names, meaningful alternative text, and navigation.
 
-## Layout and Apple Books
+The user determines cover quality and presentation. The cover exemption precludes a claim of full Apple Books compliance.
 
-Follow the [Apple Books Asset Guide](https://help.apple.com/itc/booksassetguide/en.lproj/static.html) and the [EPUB Accessibility specification](https://www.w3.org/TR/epub-a11y-11/). Apply platform requirements to the publication's navigation, reflowable and fixed layouts, language and reading direction, CSS, non-cover images, and accessibility semantics. The user determines cover presentation and quality. Do not impose Apple Books cover specifications. The cover exemption means the result is not a claim of full platform compliance.
+## Layout checks
 
-Review these platform-specific requirements during edits:
-
-- [Navigation](https://help.apple.com/itc/booksassetguide/en.lproj/itc0f175a5b9.html): preserve navigation, landmarks, and target links.
-- [Fonts](https://help.apple.com/itc/booksassetguide/en.lproj/itcb303b7bb5.html): use adaptable main-text sizing and declare embedded fonts in the OPF and CSS.
-- [Text directions](https://help.apple.com/itc/booksassetguide/en.lproj/itc7e9ec52f7.html): preserve the writing mode and reading progression.
-- [Interior images](https://help.apple.com/itc/booksassetguide/en.lproj/itca71ad3c33.html): keep images proportional and within the non-cover pixel limit.
-- [Accessibility](https://help.apple.com/itc/booksassetguide/en.lproj/itcc20886c20.html): preserve semantic structure, alternative text, accessible names, and navigation.
-
-Run the primary offline layout check with Swift WebKit. It samples navigation and linear XHTML documents at 390 and 900 pixels, blocks publication scripts and remote resources, and reports overflow, missing images, and incomplete checks. Fixed-layout samples need separate review. The layout command migrates EPUB 2 to a temporary verified baseline for preview without changing the source.
+Use Swift WebKit as the primary checker:
 
 ```sh
 .venv/bin/python -m scripts.epub_workflow layout candidate.epub
 .venv/bin/python -m scripts.epub_workflow layout candidate.epub --member OPS/chapter.xhtml
 ```
 
-Image I/O checks raster decoding and bounds resource use. Non-cover images use a 5.6-million-pixel limit. Covers use a defensive limit of 40 million cumulative decoded pixels. Each staged resource is bounded to 16 MiB and each staging pass to 256 MiB. These are processing safety limits, independent of storefront requirements.
+The command uses a temporary EPUB 3 baseline for EPUB 2 previews. It samples navigation and linear XHTML at 390 and 900 pixels, blocks publication scripts and external resource loads, and reports overflow, missing images, and incomplete checks. Review fixed layouts separately.
 
-If Swift WebKit cannot meet the task or resolve a layout problem, obtain explicit user permission before each Safari MCP use. Use only a sanitized, isolated local preview with publication scripts and remote requests blocked. Report unavailable or incomplete checks rather than assuming success.
+Image I/O validates raster decoding. The cover safety limit is 40 million cumulative decoded pixels. Staging bounds each resource to 16 MiB and each pass to 256 MiB.
 
-Apple Books and VoiceOver testing is reserved for the user. Never launch or control either application or import a book for testing. Report EPUBCheck, integrity checks, document-based platform checks, and WebKit results separately. Do not claim actual Apple Books or VoiceOver verification.
+Use [Safari MCP](https://webkit.org/blog/18136/introducing-the-safari-mcp-server-for-web-developers/) only if Swift WebKit cannot meet the task or resolve the problem, and only after explicit user approval for each use. Preview sanitized, isolated local content with scripts and remote requests blocked.
+
+Apple Books and VoiceOver acceptance is reserved for the user. Do not launch, control, or import books into either application for testing. Report document-based platform checks, EPUBCheck, integrity, and WebKit results separately.
 
 ## Safety helpers
 
-- Use `checked_epub()` to check container paths, mimetype, compression, size, and protection before opening publication content.
-- Use `read_xml_member()` for bounded reads, `parse_xml()` for strict XML parsing with external resolution disabled, and `single_package()` for a single declared OPF.
-- Use `replace_members()` to write changed bytes and verify source and candidate digests. It rejects protected books, existing destinations, and empty or byte-identical replacements.
-- Use `compare_epubs()` for member digests and optional reading order, normalized XHTML text, and link and target checks. Review skipped documents, styles, and rendering independently.
-- Use `validate_edit()` for staged migration and cover replacement with source integrity, fidelity, and EPUBCheck before delivery.
-- Use `run_epubcheck()` for a bounded validation run. It caps the report and log at 16 MiB each, cleans up the validator process group, retains the bounded log after failure, and writes JSON only after checking report identity, structure, counts, and exit status.
+- `checked_epub()`: check ZIP paths, mimetype, compression, resource limits, and protection.
+- `read_xml_member()`, `parse_xml()`, and `single_package()`: read bounded XML, disable external resolution, and identify one declared OPF.
+- `replace_members()`: stage exact replacement and addition bytes; verify member digests and reject identical edits.
+- `compare_epubs()`: compare member digests, reading order, normalized text, and links. Review skipped documents independently.
+- `validate_edit()`: verify integrity, fidelity, and EPUBCheck before delivery.
+- `run_epubcheck()`: bound runtime, JSON and log sizes; verify the report identity, structure, counts, and exit status.

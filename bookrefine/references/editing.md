@@ -1,21 +1,21 @@
 # EPUB editing and migration
 
-Use lxml and the standard library to edit the smallest authorized set of EPUB members. Read untrusted XML with the bounded, strict helpers in [validation](validation.md#safety-helpers). Never execute embedded scripts or resolve external resources.
+Use lxml and the standard library to edit only authorized members. Read untrusted documents with the [safety helpers](validation.md#safety-helpers).
 
 ## Migrate EPUB 2
 
-Before editing an EPUB 2 publication, migrate it to EPUB 3 using the current [W3C EPUB Recommendation](https://www.w3.org/TR/epub/). The metadata and cover commands perform this step automatically. For other edits, prepare the verified baseline first.
+Migrate before editing under the [EPUB 3 Recommendation](https://www.w3.org/TR/epub/latest/). The metadata and cover commands migrate automatically. For other edits, prepare a verified baseline:
 
 ```sh
 .venv/bin/python -m scripts.epub_workflow migrate source.epub baseline.epub --reports migration-reports
 ```
 
-The migration builds EPUB 3 navigation from the NCX, preserves stylesheets, and updates the package and legacy XHTML. Verify the baseline before editing it. Stop when unsupported structures, protection, or validation failures prevent a safe migration.
+Migration builds EPUB 3 navigation from the NCX, updates the OPF and legacy XHTML, and preserves stylesheets. Stop if protection, unsupported structures, or validation failures prevent a safe migration.
 
-## Targeted edits
+## Edit content
 
-Edit individual XML text nodes to preserve inline markup. Preserve identifiers, rights, attribution, language, navigation, links, footnotes, and accessibility semantics. Update the EPUB 3 modification timestamp when changing the publication.
+Edit individual XML text nodes to preserve inline markup. Preserve publication identifiers, rights, attribution, metadata refinements, language, navigation, links, footnotes, and accessibility semantics. Update the EPUB 3 modification timestamp.
 
-Review promotional content in context. Remove only confirmed material within the requested scope. Update the manifest, spine, navigation, and inbound links as necessary, and keep resources still referenced by the publication.
+Review promotional content before removing it. For an authorized structural removal, update the manifest, spine, navigation, and inbound links; retain resources still referenced by the publication. Stage structural changes separately and verify the exact expected member changes.
 
-Resolve EPUBCheck diagnostics using their locations and the applicable standard. Preserve valid navigation labels and accessible names. Apply the [delivery checks](validation.md#candidate-files-and-delivery).
+Follow the [delivery checks](validation.md#candidate-files-and-delivery).
