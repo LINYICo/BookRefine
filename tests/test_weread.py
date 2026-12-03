@@ -40,6 +40,31 @@ def test_invalid_key_and_keychain_failure_are_safe():
             assert caught.value.__context__ is None
 
 
+@pytest.mark.parametrize("status", [0, 4])
+def test_auth_set_opens_native_prompt_without_passing_a_key(status, capsys):
+    with patch.dict(os.environ, {}, clear=True), patch.object(auth.subprocess, "run") as run:
+        run.return_value.returncode = status
+        assert cli.main(["auth", "set"]) == int(status != 0)
+        assert run.call_args.args[0][-1] == "prompt"
+        assert run.call_args.kwargs["input"] == b""
+        out, err = capsys.readouterr()
+        if status:
+            assert not out
+            assert json.loads(err) == {"error": "API key entry cancelled."}
+        else:
+            assert not err
+            assert json.loads(out) == {"stored": "macOS Keychain"}
+
+
+def test_auth_set_preserves_injected_credential_input():
+    with patch.dict(os.environ, {"WEREAD_API_KEY": KEY}, clear=True), patch.object(auth.subprocess, "run") as run:
+        run.return_value.returncode = 0
+        assert cli.main(["auth", "set"]) == 0
+        assert run.call_args.args[0][-1] == "set"
+        assert run.call_args.kwargs["input"] == KEY.encode()
+        assert "WEREAD_API_KEY" not in run.call_args.kwargs["env"]
+
+
 class TestGateway:
     @pytest.fixture(autouse=True)
     def gateway(self, monkeypatch):
@@ -274,5 +299,5 @@ class TestGateway:
             patch.object(auth.getpass, "getpass", side_effect=auth.getpass.GetPassWarning),
             patch.object(auth, "save_key") as save,
         ):
-            assert cli.main(["auth", "set"]) == 1
+            assert cli.main(["auth", "set", "--terminal"]) == 1
             save.assert_not_called()

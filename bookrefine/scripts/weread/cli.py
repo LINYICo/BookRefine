@@ -13,7 +13,12 @@ from .client import SEARCH_SCOPES, WeReadClient
 def main(argv=None):
     parser = ArgumentParser(prog="weread")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("auth").add_argument("action", choices=["set", "verify", "clear"])
+    auth_commands = commands.add_parser("auth").add_subparsers(dest="action", required=True)
+    auth_commands.add_parser("set").add_argument(
+        "--terminal", action="store_true", help="Enter the API key in a hidden terminal prompt."
+    )
+    auth_commands.add_parser("verify")
+    auth_commands.add_parser("clear")
     commands.add_parser("book").add_argument("book_id")
     search = commands.add_parser("search")
     search.add_argument("keyword")
@@ -28,7 +33,7 @@ def main(argv=None):
         if command == "auth":
             action = params["action"]
             if action == "set":
-                auth.configure_key()
+                auth.configure_key(terminal=params["terminal"])
                 result = {"stored": "macOS Keychain"}
             elif action == "clear":
                 auth.clear_key()

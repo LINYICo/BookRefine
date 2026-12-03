@@ -33,15 +33,19 @@ def _credential(action: str, value: str | None = None) -> str | None:
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
             env=native_environment(),
-            timeout=60,
+            timeout=600 if action == "prompt" else 60,
             check=False,
         )
         if result.returncode == 0:
             return checked_key(result.stdout.decode()) if action == "get" else None
         if result.returncode == 3 and action == "get":
             return None
+        if result.returncode == 4 and action == "prompt":
+            raise WeReadError("API key entry cancelled.")
     except OSError, ValueError, subprocess.SubprocessError:
         pass
+    if action == "prompt":
+        raise WeReadError("Could not complete the API key window. Use auth set --terminal for hidden terminal input.")
     raise WeReadError("Keychain access failed. Check Swift and Keychain permissions.")
 
 
@@ -58,9 +62,12 @@ def save_key(value: str):
     _credential("set", checked_key(value))
 
 
-def configure_key():
+def configure_key(*, terminal: bool = False):
     value = os.environ.get("WEREAD_API_KEY")
     if value is None:
+        if not terminal:
+            _credential("prompt")
+            return
         try:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)

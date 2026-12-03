@@ -4,14 +4,16 @@ Use the read-only [WeChat Reading gateway](https://github.com/Tencent/WeChatRead
 
 ## Credentials
 
-Ask the user to obtain an [API key](https://weread.qq.com/r/weread-skills) and enter it at the hidden terminal prompt. Keep credentials out of chat, arguments, and logs.
+Ask the user to obtain an [API key](https://weread.qq.com/r/weread-skills). The setup command opens a macOS window with a masked field. Paste with `⌘V` or **Paste**, then select **Save Key**. Keep credentials out of chat, arguments, and logs.
 
 ```sh
 .venv/bin/python -m scripts.weread.cli auth set
 .venv/bin/python -m scripts.weread.cli auth verify
 ```
 
-The client reads `WEREAD_API_KEY` first, then the macOS Keychain item `BookRefine.WeRead` / `api-key` through Security. Verification performs a book search. The compiled native helper can prompt for Keychain access after a rebuild; approve access only for the trusted BookRefine helper. Never delete Keychain items as part of cache maintenance. Use `auth clear` only with user approval; remove injected environment credentials at their source.
+For hidden terminal input, run `auth set --terminal`. If `WEREAD_API_KEY` is set, setup uses that value directly. The client reads the environment variable first, then the macOS Keychain item `BookRefine.WeRead` / `api-key` through Security.
+
+Verification performs a book search. The compiled native helper can prompt for Keychain access after a rebuild. Approve access only for the trusted BookRefine helper. Never delete Keychain items as part of cache maintenance. Use `auth clear` only with user approval and remove injected environment credentials at their source.
 
 ## Book queries
 
