@@ -34,7 +34,14 @@ final class KeyEntry: NSObject {
         chinese ? simplifiedChinese : english
     }
 
-    @objc func pasteKey(_ sender: Any?) {
+    var descriptionText: String {
+        text(
+            "Save your API key in macOS Keychain to enable WeChat Reading search.",
+            "将 API Key 保存到 macOS 钥匙串，即可启用微信读书搜索。"
+        )
+    }
+
+    func pasteKey() {
         guard let pasted = NSPasteboard.general.string(forType: .string) else {
             feedback.stringValue = text("The clipboard has no text to paste.", "剪贴板中没有可粘贴的文本。")
             return
@@ -50,75 +57,100 @@ final class KeyEntry: NSObject {
             field.stringValue = value
             field.window?.makeFirstResponder(field)
         }
-        feedback.stringValue = text("Key pasted. Select Save Key to continue.", "已粘贴密钥。点击「保存密钥」继续。")
+        feedback.stringValue = descriptionText
+    }
+
+    @objc func saveKey(_ sender: Any?) {
+        let data = Data((field.currentEditor()?.string ?? field.stringValue).utf8)
+        guard validKey(data) else {
+            feedback.stringValue = text("Enter an API key that starts with wrk-.", "请输入以 wrk- 开头的 API Key。")
+            field.window?.makeFirstResponder(field)
+            return
+        }
+        guard storeKey(data) else {
+            feedback.stringValue = text(
+                "Keychain could not save the key. Check access and try again.",
+                "钥匙串未能保存密钥。请检查访问权限后重试。"
+            )
+            return
+        }
+        NSApplication.shared.stopModal(withCode: .OK)
+    }
+
+    @objc func cancel(_ sender: Any?) {
+        NSApplication.shared.stopModal(withCode: .cancel)
     }
 
     func run() -> Int32 {
         let app = NSApplication.shared
         guard app.setActivationPolicy(.regular) else { return 1 }
         app.finishLaunching()
-        let alert = NSAlert()
-        alert.messageText = text("Connect WeChat Reading", "连接微信读书")
-        alert.informativeText = text(
-            "Enter your API key to enable book searches in BookRefine. The key is stored in macOS Keychain.",
-            "输入 API Key 后，BookRefine 即可搜索微信读书书籍。密钥保存在 macOS 钥匙串中。"
+        let window = NSPanel(
+            contentRect: NSRect(x: 0, y: 0, width: 408, height: 192),
+            styleMask: [.titled, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
         )
-        alert.addButton(withTitle: text("Save Key", "保存密钥"))
-        alert.addButton(withTitle: text("Cancel", "取消")).keyEquivalent = "\u{1b}"
+        let title = text("Connect WeChat Reading", "连接微信读书")
+        window.title = title
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.isMovableByWindowBackground = true
+
+        let heading = NSTextField(labelWithString: title)
+        heading.font = .systemFont(ofSize: 22, weight: .semibold)
+        feedback.font = .systemFont(ofSize: 13)
+        feedback.textColor = .secondaryLabelColor
+        feedback.maximumNumberOfLines = 2
+        feedback.stringValue = descriptionText
 
         field.placeholderString = "wrk-…"
         field.setAccessibilityLabel(text("WeChat Reading API key", "微信读书 API Key"))
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let paste = NSButton(title: text("Paste", "粘贴"), target: self, action: #selector(pasteKey(_:)))
-        paste.setAccessibilityLabel(text("Paste API key", "粘贴 API Key"))
-        paste.toolTip = text("Paste the API key from the clipboard (⌘V)", "从剪贴板粘贴 API Key（⌘V）")
-        let row = NSStackView(views: [field, paste])
-        row.alignment = .centerY
-        row.spacing = 8
-        feedback.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        feedback.textColor = .secondaryLabelColor
-        feedback.stringValue = text("Paste with ⌘V or enter the key.", "使用 ⌘V 粘贴，或手动输入密钥。")
-        let stack = NSStackView(views: [row, feedback])
-        stack.orientation = .vertical
-        stack.alignment = .leading
-        stack.spacing = 8
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        let accessory = NSView(frame: NSRect(x: 0, y: 0, width: 320, height: 61))
-        accessory.addSubview(stack)
+        let dismiss = NSButton(title: text("Cancel", "取消"), target: self, action: #selector(cancel(_:)))
+        dismiss.keyEquivalent = "\u{1b}"
+        let save = NSButton(title: text("Save Key", "保存密钥"), target: self, action: #selector(saveKey(_:)))
+        save.keyEquivalent = "\r"
+        window.defaultButtonCell = save.cell as? NSButtonCell
+        let buttons = NSStackView(views: [dismiss, save])
+        buttons.alignment = .centerY
+        buttons.spacing = 8
+
+        let content = NSView()
+        window.contentView = content
+        for view in [heading, feedback, field, buttons] as [NSView] {
+            view.translatesAutoresizingMaskIntoConstraints = false
+            content.addSubview(view)
+        }
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: accessory.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: accessory.trailingAnchor),
-            stack.topAnchor.constraint(equalTo: accessory.topAnchor),
-            row.widthAnchor.constraint(equalTo: stack.widthAnchor),
-            feedback.widthAnchor.constraint(equalTo: stack.widthAnchor)
+            heading.topAnchor.constraint(equalTo: content.topAnchor, constant: 26),
+            heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
+            feedback.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 7),
+            feedback.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+            feedback.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
+            field.topAnchor.constraint(equalTo: feedback.bottomAnchor, constant: 14),
+            field.leadingAnchor.constraint(equalTo: feedback.leadingAnchor),
+            field.trailingAnchor.constraint(equalTo: feedback.trailingAnchor),
+            field.heightAnchor.constraint(equalToConstant: 28),
+            buttons.trailingAnchor.constraint(equalTo: field.trailingAnchor),
+            buttons.topAnchor.constraint(greaterThanOrEqualTo: field.bottomAnchor, constant: 13),
+            buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -19)
         ])
-        alert.accessoryView = accessory
-        let window = alert.window
         window.initialFirstResponder = field
         window.center()
         app.activate()
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(field)
         let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard event.window === window, event.charactersIgnoringModifiers?.lowercased() == "v",
                   event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else { return event }
-            self?.pasteKey(nil)
+            self?.pasteKey()
             return nil
         }
         defer {
             if let monitor { NSEvent.removeMonitor(monitor) }
+            window.makeFirstResponder(nil)
             field.stringValue = ""
+            window.orderOut(nil)
         }
-        while alert.runModal() == .alertFirstButtonReturn {
-            let data = Data((field.currentEditor()?.string ?? field.stringValue).utf8)
-            if validKey(data) {
-                if storeKey(data) { return 0 }
-                feedback.stringValue = text("Keychain could not save the key. Check access and try again.", "钥匙串未能保存密钥。请检查访问权限后重试。")
-            } else {
-                feedback.stringValue = text("Enter an API key that starts with wrk-.", "请输入以 wrk- 开头的 API Key。")
-            }
-        }
-        return 4
+        return app.runModal(for: window) == .OK ? 0 : 4
     }
 }
 

@@ -4,7 +4,7 @@ Use the read-only [WeChat Reading gateway](https://github.com/Tencent/WeChatRead
 
 ## Credentials
 
-Ask the user to obtain an [API key](https://weread.qq.com/r/weread-skills). The setup command opens a macOS window with a masked field. Paste with `⌘V` or **Paste**, then select **Save Key**. Keep credentials out of chat, arguments, and logs.
+Ask the user to obtain an [API key](https://weread.qq.com/r/weread-skills). The setup command opens a macOS window with a masked field. Enter the key or paste it with `⌘V`, then select **Save Key**. Keep credentials out of chat, arguments, and logs.
 
 ```sh
 .venv/bin/python -m scripts.weread.cli auth set
