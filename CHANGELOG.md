@@ -2,13 +2,15 @@
 
 ## Unreleased
 
+## 2.0.4 - 2026-12-03
+
 ### Improvements
 
-- Open a native macOS window for WeChat Reading API key setup. Support Command-V in the masked field and offer hidden terminal input on request.
+- Open a compact native macOS panel for WeChat Reading API key setup. Mask the input and save the key directly to macOS Keychain. Keep hidden terminal input available with `auth set --terminal`.
 
 ### Fixes
 
-- Keep Command-V working in the native API key panel when Caps Lock is on or the secure field is already being edited.
+- Support pasting into the masked field with Command-V, including when Caps Lock is on or the field is already being edited.
 
 ## 2.0.3 - 2026-12-03
 
