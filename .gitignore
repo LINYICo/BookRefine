@@ -9,7 +9,5 @@ __pycache__/
 uv.lock
 BookRefine.zip
 /BookRefine.zip.sha256
-/release-environment.txt
-/release-notes.md
 
 .pytest_cache/

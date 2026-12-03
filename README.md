@@ -37,7 +37,6 @@ flowchart TB
 
 ```text
 .
-├── .github/         CI and release workflow
 ├── bookrefine/
 │   ├── agents/      Agent interface metadata
 │   ├── references/  Task guides
@@ -58,7 +57,7 @@ brew install uv epubcheck
 xcrun swift --version
 ```
 
-All direct software dependencies follow the **Latest** stable release policy. uv selects compatible releases without package version pins. The Python minimum in `pyproject.toml` specifies language compatibility. GitHub Actions references use immutable commits maintained by Dependabot.
+All direct software dependencies follow the **Latest** stable release policy. uv selects compatible releases without package version pins. The Python minimum in `pyproject.toml` specifies language compatibility.
 
 Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip), extract it, and copy `bookrefine/` into the agent client's skill directory. For Codex, use `~/.agents/skills/`. Follow the installed version's runtime instructions. The [main branch guide](bookrefine/SKILL.md#runtime) describes the development version.
 
@@ -96,16 +95,16 @@ BOOKREFINE_TEST_KEYCHAIN=1 bookrefine/.venv/bin/python -m pytest -c bookrefine/p
 
 Store real-book test files, cover images, and private reports outside the Git repository. Keep candidates and reports in a separate subdirectory beside the test books.
 
-Run full macOS acceptance against a Git snapshot:
+Run full macOS acceptance locally against a Git snapshot:
 
 ```sh
 sh tests/check.sh
 sh tests/check.sh "$(git write-tree)"
 ```
 
-Acceptance resolves current compatible stable dependencies, checks environment consistency, runs Ruff, ty, Swift type checking, regression tests, and standalone ZIP installation. Run acceptance against the current commit before relying on native workflows. Native rendering and Keychain access depend on the local macOS environment. Set `BOOKREFINE_AUDIT_SECURITY=1` to include the uv security audit.
+Acceptance resolves current compatible stable dependencies, checks environment consistency, runs Ruff, ty, Swift type checking, regression tests, and standalone ZIP installation. The script prints environment details and writes the tested `BookRefine.zip` and its SHA-256 checksum after the checks pass. Native rendering and Keychain access depend on the local macOS environment. Set `BOOKREFINE_AUDIT_SECURITY=1` to include the uv security audit.
 
-Follow [WRITING.md](WRITING.md). For an authorized release, update the version declarations and [Changelog](CHANGELOG.md), then push a `Release vX.Y.Z` commit. The release workflow publishes the tested ZIP.
+Follow [WRITING.md](WRITING.md) and record changes in [CHANGELOG.md](CHANGELOG.md). For an authorized release, update the version declarations and changelog, run local acceptance against the release commit, and publish the verified ZIP with the matching changelog entry.
 
 ## License
 

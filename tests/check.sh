@@ -43,17 +43,15 @@ version=$("$python" -I -c 'import tomllib; from pathlib import Path; print(tomll
 grep -Fxq "  version: \"$version\"" bookrefine/SKILL.md
 awk -v heading="## $version - " '
   /^## / {
-    if (!unreleased && $0 == "## Unreleased") {
-      unreleased = 1
-      next
+    section++
+    if (section == 1 && $0 != "## Unreleased") exit
+    if (section == 2) {
+      found = index($0, heading) == 1
+      exit
     }
-    if (found || !unreleased || index($0, heading) != 1) exit
-    found = 1
-    next
   }
-  found { print }
   END { if (!found) exit 1 }
-' CHANGELOG.md >release-notes.md
+' CHANGELOG.md
 {
   echo "Source: $source"
   echo "Version: $version"
@@ -68,12 +66,11 @@ awk -v heading="## $version - " '
   epubcheck --version
   xcrun swift --version
   uv pip freeze --python "$python"
-} >release-environment.txt
-cat release-environment.txt
+}
 "$python" -m pytest -c bookrefine/pyproject.toml tests -rP --release-zip "$snapshot/BookRefine.zip"
 if [ "${BOOKREFINE_AUDIT_SECURITY:-0}" = 1 ]; then
   uv audit --project bookrefine --locked --no-dev
 fi
 
 shasum -a 256 BookRefine.zip >BookRefine.zip.sha256
-cp BookRefine.zip BookRefine.zip.sha256 release-environment.txt release-notes.md "$root/"
+cp BookRefine.zip BookRefine.zip.sha256 "$root/"

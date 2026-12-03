@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Removed
+
+- Remove GitHub Actions and Dependabot configuration. Run acceptance locally and use this changelog as the sole source of release notes.
+
 ## 2.0.4 - 2026-12-03
 
 ### Improvements

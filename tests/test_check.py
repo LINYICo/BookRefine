@@ -2,13 +2,14 @@ import os
 import shutil
 import subprocess
 import sys
+from hashlib import file_digest
 from pathlib import Path
 
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECK_SCRIPT = Path("tests/check.sh")
-RELEASE_FILES = ("BookRefine.zip", "BookRefine.zip.sha256", "release-environment.txt", "release-notes.md")
+RELEASE_FILES = ("BookRefine.zip", "BookRefine.zip.sha256")
 
 
 @pytest.fixture
@@ -37,7 +38,8 @@ def test_check_rejects_a_script_that_differs_from_the_git_snapshot(snapshot):
 
 
 @pytest.mark.parametrize("previous_release", [False, True], ids=["fresh", "existing-release"])
-def test_pytest_failure_discards_staged_release_and_cleans_scratch(snapshot, tmp_path, monkeypatch, previous_release):
+@pytest.mark.parametrize("status", [0, 47], ids=["passing-checks", "failed-checks"])
+def test_local_checks_only_copy_verified_release_files(snapshot, tmp_path, monkeypatch, previous_release, status):
     repo, tree = snapshot
     scratch_parent = tmp_path / "scratch"
     scratch_parent.mkdir()
@@ -72,10 +74,12 @@ elif [ "$1" = "-m" ] && [ "$2" = pytest ] && [ "$3" != "--version" ]; then
   done
   test "$archive" = "$PWD/BookRefine.zip"
   test -s "$archive"
-  test -s release-environment.txt
-  test -s release-notes.md
-  echo 'Simulated failed release acceptance' >&2
-  exit 47
+  test ! -e release-environment.txt
+  test ! -e release-notes.md
+  if [ "$TEST_STATUS" != 0 ]; then
+    echo 'Simulated failed release acceptance' >&2
+  fi
+  exit "$TEST_STATUS"
 else
   exec "$TEST_PYTHON" "$@"
 fi
@@ -88,6 +92,7 @@ fi
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("TEST_BIN", str(bin_dir))
     monkeypatch.setenv("TEST_PYTHON", sys.executable)
+    monkeypatch.setenv("TEST_STATUS", str(status))
     monkeypatch.setenv("TMPDIR", str(scratch_parent))
     if previous_release:
         for name in RELEASE_FILES:
@@ -95,10 +100,18 @@ fi
 
     result = subprocess.run(["sh", str(CHECK_SCRIPT), tree], cwd=repo, capture_output=True, text=True, timeout=20)
 
-    assert result.returncode == 47, result.stderr
-    assert "Simulated failed release acceptance" in result.stderr
+    assert result.returncode == status, result.stderr
+    assert f"Source: {tree}" in result.stdout
     assert list(scratch_parent.iterdir()) == []
-    if previous_release:
-        assert {name: (repo / name).read_text() for name in RELEASE_FILES} == {name: name for name in RELEASE_FILES}
+    assert not (repo / "release-environment.txt").exists()
+    assert not (repo / "release-notes.md").exists()
+    if status == 0:
+        with (repo / "BookRefine.zip").open("rb") as archive:
+            digest = file_digest(archive, "sha256").hexdigest()
+        assert (repo / "BookRefine.zip.sha256").read_text().split() == [digest, "BookRefine.zip"]
     else:
+        assert "Simulated failed release acceptance" in result.stderr
+    if status and previous_release:
+        assert {name: (repo / name).read_text() for name in RELEASE_FILES} == {name: name for name in RELEASE_FILES}
+    elif status:
         assert not any((repo / name).exists() for name in RELEASE_FILES)
