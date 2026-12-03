@@ -1,6 +1,5 @@
 """Integration tests for EPUB editing, migration, and release installation."""
 
-import hashlib
 import json
 import os
 import re
@@ -11,14 +10,14 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import pytest
-from epub_fixtures import DC_NS, make_bilingual_epub3, make_multichapter_epub2, make_valid_png
 from lxml import etree
 
-import epub_safe
+from bookrefine.scripts import epub_safe
 from bookrefine.scripts.epub_migrate import migrate_epub2
 from bookrefine.scripts.epub_review import edit_metadata
 from bookrefine.scripts.epub_safe import EPUB as EPUB_NS
 from bookrefine.scripts.epub_workflow import edit_book
+from tests.epub_fixtures import DC_NS, make_bilingual_epub3, make_multichapter_epub2, make_valid_png
 
 MODIFIED = f".//{{{epub_safe.OPF}}}meta[@property='dcterms:modified']"
 EDITED_AT = "2026-11-25T00:00:01Z"
@@ -287,9 +286,8 @@ def test_epub2_to_epub_latest_three_stage_migration_and_metadata_edit(tmp_path):
     assert migration["reading_text_changes"] == migration["reading_link_changes"] == []
 
     # Verify Original source -> Migrated baseline
-    with ZipFile(src2) as z_src:
-        src_cover_sha = hashlib.sha256(z_src.read("OEBPS/cover.png")).hexdigest()
-        src_ncx_sha = hashlib.sha256(z_src.read("OEBPS/toc.ncx")).hexdigest()
+    with ZipFile(src2) as archive:
+        retained = {member: archive.read(member) for member in ("OEBPS/cover.png", "OEBPS/toc.ncx")}
 
     mig_summary = _read_opf_summary(migrated)
     assert mig_summary["version"] == "3.0"
@@ -307,8 +305,7 @@ def test_epub2_to_epub_latest_three_stage_migration_and_metadata_edit(tmp_path):
     assert mig_diff["added"] == ["OEBPS/bookrefine-nav.xhtml"]
     assert mig_diff["removed"] == []
     with ZipFile(migrated) as zf:
-        assert hashlib.sha256(zf.read("OEBPS/cover.png")).hexdigest() == src_cover_sha
-        assert hashlib.sha256(zf.read("OEBPS/toc.ncx")).hexdigest() == src_ncx_sha
+        assert {member: zf.read(member) for member in retained} == retained
 
         # Verify TOC hierarchy and real fragment targets in target XHTML docs.
         nav_root = epub_safe.parse_xml(zf.read("OEBPS/bookrefine-nav.xhtml")).getroot()
@@ -369,8 +366,7 @@ def test_epub2_to_epub_latest_three_stage_migration_and_metadata_edit(tmp_path):
     for field in ("unique_identifier", "identifier", "creator", "language", "date", "rights"):
         assert final_summary[field] == src_summary[field]
     with ZipFile(final_out) as zf:
-        assert hashlib.sha256(zf.read("OEBPS/cover.png")).hexdigest() == src_cover_sha
-        assert hashlib.sha256(zf.read("OEBPS/toc.ncx")).hexdigest() == src_ncx_sha
+        assert {member: zf.read(member) for member in retained} == retained
         final_opf = epub_safe.parse_xml(zf.read("OEBPS/content.opf")).getroot()
         final_modified = [
             m
@@ -381,14 +377,10 @@ def test_epub2_to_epub_latest_three_stage_migration_and_metadata_edit(tmp_path):
         assert (final_modified[0].text or "").strip() == "2026-11-25T00:00:01Z"
     assert epub_safe.sha256_file(src2) == src_sha
 
-    ec_src = epub_safe.run_epubcheck(src2, root / "mig-src.json")
-    ec_mig = epub_safe.run_epubcheck(migrated, root / "mig-base.json")
-    ec_fin = epub_safe.run_epubcheck(final_out, root / "mig-final.json")
-    epub_safe.assert_no_new_diagnostics(ec_src, ec_mig)
-    epub_safe.assert_no_new_diagnostics(ec_mig, ec_fin)
-    assert not ec_src.has_errors
-    assert not ec_mig.has_errors
-    assert not ec_fin.has_errors
+    for report in ("source.json", "migration.json"):
+        checker = json.loads((root / "reports" / report).read_text())["checker"]
+        assert not (checker["nFatal"] or checker["nError"])
+    assert not epub_safe.run_epubcheck(final_out, root / "mig-final.json").occurrences
 
 
 def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, release_zip):
@@ -411,6 +403,7 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
             "bookrefine/scripts/weread/client.py",
             "bookrefine/scripts/weread/cli.py",
             "bookrefine/scripts/epub_safe.py",
+            "bookrefine/scripts/cli_support.py",
             "bookrefine/scripts/epub_migrate.py",
             "bookrefine/scripts/epub_preview.swift",
             "bookrefine/scripts/native.py",
@@ -529,9 +522,7 @@ with patch.object(client.http.client, "HTTPSConnection") as connect:
     smoke_script = f"""
 from pathlib import Path
 from zipfile import ZipFile
-import sys
-sys.path.insert(0, str(Path({str(skill_dir / "scripts")!r})))
-import epub_safe
+from scripts import epub_safe
 from lxml import etree
 
 work = Path({str(work)!r})
@@ -569,7 +560,7 @@ assert not a.has_errors
 """
     subprocess.run(
         [str(bin_dir / "python"), "-c", smoke_script],
-        cwd=extract_dir,
+        cwd=skill_dir,
         env=standalone_env,
         check=True,
         timeout=120,

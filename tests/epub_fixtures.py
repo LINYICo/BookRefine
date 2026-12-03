@@ -5,7 +5,7 @@ import zlib
 from pathlib import Path
 from zipfile import ZIP_STORED, ZipFile
 
-import epub_safe
+from bookrefine.scripts import epub_safe
 
 DC_NS = "http://purl.org/dc/elements/1.1/"
 NCX_NS = "http://www.daisy.org/z3986/2005/ncx/"

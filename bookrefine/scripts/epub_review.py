@@ -13,18 +13,23 @@ from .epub_safe import (
     EPUB,
     OPF,
     XHTML,
+    CheckedPackage,
     image_reference,
     local_reference,
     local_target,
     required,
     serialize,
     set_modified,
-    single_package,
     tag,
 )
 from .native import native_binary, native_environment
 
-MAX_CANDIDATE_SIZE = 16 * 1024**2
+PREVIEW_PROTOCOL_VERSION = 1
+VIEWPORT_WIDTHS = (390, 900)
+VIEWPORT_HEIGHT = 780
+MAX_LAYOUT_MEMBERS = 12
+MAX_RESOURCE_BYTES = 16 * 1024**2
+MAX_REPORT_BYTES = 16 * 1024**2
 MAX_PREVIEW_BYTES = 256 * 1024**2
 RASTER_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 PREVIEW_TYPES = RASTER_TYPES | {
@@ -41,13 +46,18 @@ PREVIEW_TYPES = RASTER_TYPES | {
 
 
 def replace_cover(
-    source: Path, output: Path, report_dir: Path, image: Path, *, allow_existing_diagnostics: bool = False
+    source: Path | CheckedPackage,
+    output: Path,
+    report_dir: Path,
+    image: Path,
+    *,
+    allow_existing_diagnostics: bool = False,
 ) -> dict:
     if not image.is_file():
         raise ValueError("Supply a user-selected local cover image")
     with image.open("rb") as stream:
-        data = stream.read(MAX_CANDIDATE_SIZE + 1)
-    if len(data) > MAX_CANDIDATE_SIZE:
+        data = stream.read(MAX_RESOURCE_BYTES + 1)
+    if len(data) > MAX_RESOURCE_BYTES:
         raise ValueError("Image exceeds the safe input size limit")
     if data.startswith(b"\x89PNG\r\n\x1a\n"):
         mime = "image/png"
@@ -61,9 +71,9 @@ def replace_cover(
         result = run_native("raster", stage, {"cover": mime}, "cover")[0]
         if result.get("status") != "ok" or result.get("frame_count") != 1:
             raise ValueError("Cover decoding failed or image exceeds safe decoding limits")
-    digest = epub_safe.sha256_file(source)
-    with epub_safe.checked_epub(source) as archive:
-        package, root = single_package(archive)
+    with epub_safe.checked_package(source, editing=True) as book:
+        source, archive, package, root, digest = book
+        assert digest is not None
         if root.get("version") != "3.0":
             raise ValueError("Migrate to EPUB 3 before editing")
         metadata = required(root, tag(OPF, "metadata"))
@@ -88,14 +98,19 @@ def replace_cover(
 
 
 def edit_metadata(
-    source: Path, output: Path, report_dir: Path, fields: dict[str, str], *, allow_existing_diagnostics: bool = False
+    source: Path | CheckedPackage,
+    output: Path,
+    report_dir: Path,
+    fields: dict[str, str],
+    *,
+    allow_existing_diagnostics: bool = False,
 ) -> dict:
     allowed = {"title", "creator", "language", "publisher", "description", "date"}
     if not fields or not fields.keys() <= allowed or any(not value.strip() for value in fields.values()):
         raise ValueError("Supply verified, nonempty metadata fields")
-    digest = epub_safe.sha256_file(source)
-    with epub_safe.checked_epub(source) as archive:
-        package, root = single_package(archive)
+    with epub_safe.checked_package(source, editing=True) as book:
+        source, archive, package, root, digest = book
+        assert digest is not None
         if root.get("version") != "3.0":
             raise ValueError("Migrate to EPUB 3 before editing")
         metadata = required(root, tag(OPF, "metadata"))
@@ -132,7 +147,7 @@ def stage_members(archive: ZipFile, root: Path, types: dict[str, str]) -> list[s
     total = 0
     for member in sorted(types):
         info = archive.getinfo(member)
-        if info.is_dir() or info.file_size > MAX_CANDIDATE_SIZE or total + info.file_size > MAX_PREVIEW_BYTES:
+        if info.is_dir() or info.file_size > MAX_RESOURCE_BYTES or total + info.file_size > MAX_PREVIEW_BYTES:
             skipped.append(member)
             continue
         target = root / member
@@ -202,7 +217,7 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
                 ):
                     raise ValueError("Invalid native image measurement")
         return
-    expected = [(member, width) for member in members for width in (390, 900)]
+    expected = [(member, width) for member in members for width in VIEWPORT_WIDTHS]
     if [(row.get("member"), row.get("width")) for row in records] != expected:
         raise ValueError("Native layout report does not match the requested pages")
     for row in records:
@@ -216,7 +231,7 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
                 for key in ("viewport_width", "content_width", "viewport_height", "content_height")
             )
             or row["viewport_width"] == 0
-            or row["viewport_height"] != 780
+            or row["viewport_height"] != VIEWPORT_HEIGHT
             or row["viewport_width"] > row["width"]
             or type(row.get("viewport_escapes")) is not bool
             or not isinstance(row.get("images"), list)
@@ -249,7 +264,10 @@ def run_native(
     with TemporaryDirectory(prefix="bookrefine-native-") as folder:
         manifest = Path(folder) / "request.json"
         report = Path(folder) / "result.json"
-        manifest.write_text(json.dumps({"mode": mode, "types": types, "members": members}), encoding="utf-8")
+        request = {"version": PREVIEW_PROTOCOL_VERSION, "mode": mode, "types": types, "members": members}
+        if mode == "layout":
+            request["viewport"] = {"widths": VIEWPORT_WIDTHS, "height": VIEWPORT_HEIGHT}
+        manifest.write_text(json.dumps(request), encoding="utf-8")
         try:
             subprocess.run(
                 [str(native_binary(script)), str(stage), str(manifest), str(report)],
@@ -260,8 +278,8 @@ def run_native(
                 timeout=240,
             )
             with report.open("rb") as result:
-                data = result.read(MAX_CANDIDATE_SIZE + 1)
-            if len(data) > MAX_CANDIDATE_SIZE:
+                data = result.read(MAX_REPORT_BYTES + 1)
+            if len(data) > MAX_REPORT_BYTES:
                 raise ValueError("Native EPUB report exceeds the size limit")
             records = json.loads(data)
             validate_native_report(mode, records, types, members)
@@ -299,9 +317,9 @@ def identify_cover(
     return None
 
 
-def check_layout(source: Path, members: list[str]) -> dict:
-    with epub_safe.checked_epub(source) as archive, TemporaryDirectory(prefix="bookrefine-layout-") as folder:
-        package, root = single_package(archive)
+def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
+    with epub_safe.checked_package(source) as book, TemporaryDirectory(prefix="bookrefine-layout-") as folder:
+        _, archive, package, root, _ = book
         if root.get("version") != "3.0":
             raise ValueError("Validate the EPUB 3 migration before checking layout")
         manifest = required(root, tag(OPF, "manifest"))
@@ -368,8 +386,8 @@ def check_layout(source: Path, members: list[str]) -> dict:
         ordered = [member for member in ordered if member != cover]
         default = [nav, ordered[0], ordered[len(ordered) // 2], ordered[-1]] if ordered else [nav]
         chosen = list(dict.fromkeys(members or [entry for entry in default if entry]))
-        if not chosen or len(chosen) > 12 or not set(chosen) <= set(docs.values()):
-            raise ValueError("Select up to 12 declared XHTML members")
+        if not chosen or len(chosen) > MAX_LAYOUT_MEMBERS or not set(chosen) <= set(docs.values()):
+            raise ValueError(f"Select up to {MAX_LAYOUT_MEMBERS} declared XHTML members")
         stage = Path(folder) / "epub"
         stage.mkdir()
         unavailable = sorted(files.keys() - known)
@@ -396,7 +414,10 @@ def check_layout(source: Path, members: list[str]) -> dict:
         )
         item["missing_images"] = sum(not img["loaded"] for img in item.get("images", []))
     incomplete = (
-        unsupported_spine or skipped or len(checks) != 2 * len(chosen) or any(row.get("incomplete") for row in checks)
+        unsupported_spine
+        or skipped
+        or len(checks) != len(VIEWPORT_WIDTHS) * len(chosen)
+        or any(row.get("incomplete") for row in checks)
     )
     status = "incomplete" if incomplete else "pass"
     if status == "pass" and (

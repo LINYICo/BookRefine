@@ -5,7 +5,8 @@ BookRefine is a macOS agent skill for editing, migrating, and validating EPUB pu
 ## Features
 
 - Migrate EPUB 2 to EPUB 3 before editing.
-- Edit metadata, covers, XHTML, navigation, and footnotes.
+- Update metadata and replace user-selected covers through commands.
+- Edit XHTML, navigation, and footnotes through agent-guided lxml edits and integrity checks.
 - Check conformance, content integrity, images, and sampled page layouts.
 - Search WeChat Reading for books, edition details, and cover references.
 
@@ -65,6 +66,8 @@ Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/
 
 Ask `$bookrefine` to refine an EPUB, migrate it to EPUB 3, or inspect its layout. Select any replacement cover yourself. Configure a [WeChat Reading API key](bookrefine/references/weread.md) for book queries.
 
+From the installed skill directory, run `.venv/bin/python -m scripts.epub_workflow --help` for migration, metadata, cover replacement, and layout commands. For body text, footnotes, and navigation changes, the agent edits publication resources with [lxml and the safety helpers](bookrefine/references/editing.md).
+
 See [validation and delivery](bookrefine/references/validation.md) for platform requirements and preview limitations.
 
 ## Development
@@ -91,7 +94,7 @@ Run the native credential test from a macOS session with an unlocked Keychain. T
 BOOKREFINE_TEST_KEYCHAIN=1 bookrefine/.venv/bin/python -m pytest -c bookrefine/pyproject.toml tests/test_weread_keychain.py
 ```
 
-Keep real-book test candidates and reports in a separate subdirectory beside the test books.
+Store real-book test files, cover images, and private reports outside the Git repository. Keep candidates and reports in a separate subdirectory beside the test books.
 
 Run full macOS acceptance against a Git snapshot:
 

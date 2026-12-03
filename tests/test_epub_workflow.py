@@ -6,12 +6,13 @@ from threading import Thread
 from zipfile import ZipFile
 
 import pytest
-from epub_fixtures import make_bilingual_epub3, make_multichapter_epub2, make_valid_png
 
-import epub_safe
+from bookrefine.scripts import epub_safe
 from bookrefine.scripts.epub_migrate import migrate_epub2
 from bookrefine.scripts.epub_review import check_layout, replace_cover, run_native, validate_native_report
 from bookrefine.scripts.epub_workflow import main
+from bookrefine.scripts.weread.cli import main as weread_main
+from tests.epub_fixtures import make_bilingual_epub3, make_multichapter_epub2, make_valid_png
 
 
 def test_legacy_migration_repairs_ncx_and_standard_entity_without_changing_body(tmp_path):
@@ -74,6 +75,48 @@ def test_metadata_cli_migrates_epub2(tmp_path, capsys):
     with epub_safe.checked_epub(output) as archive:
         _, package = epub_safe.single_package(archive)
         assert package.get("version") == "3.0"
+
+
+def test_metadata_cli_reuses_checked_package(tmp_path, capsys, monkeypatch):
+    source = tmp_path / "source.epub"
+    make_bilingual_epub3(source)
+    parse_package = epub_safe.single_package
+    with epub_safe.checked_epub(source) as archive:
+        title = parse_package(archive)[1].findtext(f".//{{{epub_safe.DC}}}title")
+    assert title
+    inspected = []
+
+    def inspect(archive):
+        inspected.append(archive)
+        return parse_package(archive)
+
+    monkeypatch.setattr(epub_safe, "single_package", inspect)
+    assert (
+        main(
+            [
+                "metadata",
+                str(source),
+                str(tmp_path / "out.epub"),
+                "--title",
+                title,
+                "--reports",
+                str(tmp_path / "reports"),
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out) == {"action": "keep"}
+    assert len(inspected) == 1
+
+
+@pytest.mark.parametrize("entry_point", [main, weread_main])
+def test_invalid_cli_arguments_return_json_without_echoing_input(entry_point, capsys):
+    with pytest.raises(SystemExit) as error:
+        entry_point(["private-input"])
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert json.loads(captured.err) == {"error": "Invalid arguments. Use --help for usage."}
 
 
 def amend_book(source, output, *, chapter="", additions=None, manifest=""):
@@ -170,7 +213,7 @@ def test_native_report_does_not_use_framework_stdout(tmp_path, monkeypatch):
         assert options["stdout"] == subprocess.DEVNULL
         assert options["stderr"] == subprocess.DEVNULL
         request = json.loads(Path(argv[2]).read_text())
-        assert request == {"mode": "raster", "types": {"image.png": "image/png"}, "members": []}
+        assert request == {"version": 1, "mode": "raster", "types": {"image.png": "image/png"}, "members": []}
         Path(argv[3]).write_text('[{"member":"image.png","status":"ok","dimensions":[1,2],"frame_count":1}]')
 
     monkeypatch.setattr(subprocess, "run", noisy_framework)

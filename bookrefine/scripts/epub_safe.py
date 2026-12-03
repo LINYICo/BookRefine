@@ -16,7 +16,7 @@ from copy import copy
 from datetime import UTC, datetime
 from hashlib import file_digest, sha256
 from html.entities import name2codepoint
-from io import BytesIO
+from io import BufferedReader, BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NamedTuple, cast
@@ -300,6 +300,38 @@ def checked_epub(source: Path) -> Generator[ZipFile]:
         names = check_zip(archive, stream)
         _require(not (protected := protection_entries(names)), f"Protected publication: {', '.join(protected)}")
         yield archive
+
+
+class CheckedPackage(NamedTuple):
+    source: Path
+    archive: ZipFile
+    member: str
+    root: etree._Element
+    digest: str | None
+
+
+@contextmanager
+def checked_package(source: Path | CheckedPackage, *, editing: bool = False) -> Generator[CheckedPackage]:
+    if isinstance(source, CheckedPackage):
+        _require(not editing or source.digest is not None, "Editing requires a verified source digest")
+        yield source
+        return
+    with checked_epub(source) as archive:
+        stream = archive.fp
+        assert stream is not None
+        initial = os.fstat(stream.fileno())
+        member, root = single_package(archive)
+        digest = None
+        if editing or root.get("version") == "2.0":
+            stream.seek(0)
+            digest = file_digest(cast("BufferedReader", stream), "sha256").hexdigest()
+            final = source.stat()
+            _require(
+                (initial.st_dev, initial.st_ino, initial.st_size, initial.st_mtime_ns, initial.st_ctime_ns)
+                == (final.st_dev, final.st_ino, final.st_size, final.st_mtime_ns, final.st_ctime_ns),
+                "Source EPUB changed while reading its package",
+            )
+        yield CheckedPackage(source, archive, member, root, digest)
 
 
 def local_reference(base: str, href: str) -> tuple[str, str] | None:

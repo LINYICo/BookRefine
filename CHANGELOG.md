@@ -2,17 +2,25 @@
 
 ## Unreleased
 
+## 2.0.3 - 2026-12-03
+
 ### Improvements
 
 - Test native cache reuse, invalidation, concurrent builds, and unsafe cache entries. Add opt-in verification of the Keychain credential lifecycle on macOS.
+- Use package imports consistently in the test suite and verify the installed `scripts` entry points.
+- Define native layout dimensions in Python and pass them in a versioned JSON request.
+- Clarify agent-guided EPUB edits, structural deletion, Apple Books testing boundaries, and private test file storage.
 
 ### Optimizations
 
 - Speed up EPUB rewrites with a lower DEFLATE compression level and reuse reading-text and link analysis for byte-identical XHTML parsed in the same mode.
+- Reuse the checked EPUB container and parsed package when dispatching edits, migrations, and layout checks.
+- Skip a second read of source XHTML when identifying modified chapters during migration.
 
 ### Fixes
 
 - Keep Swift toolchain diagnostics out of structured command-line errors.
+- Return consistent JSON errors and exit codes from the EPUB and WeChat Reading commands.
 
 ### Removed
 

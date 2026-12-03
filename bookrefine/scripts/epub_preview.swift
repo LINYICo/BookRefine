@@ -15,7 +15,7 @@ let rasterMedia = [
     "image/webp": UTType.webP.identifier
 ]
 let maxPixels = 5_600_000
-let maxBytes = 16 * 1024 * 1024
+let maxResourceBytes = 16 * 1024 * 1024
 
 struct RasterReport: Codable, Sendable {
     let member: String
@@ -70,7 +70,7 @@ func inspectRaster(_ file: URL, member: String, mime: String, cover: Bool) -> Ra
     let invalid: (String) -> RasterReport = { RasterReport(member: member, status: $0) }
     let pixelLimit = cover ? 40_000_000 : maxPixels
     guard let mimeType = rasterMedia[mime],
-          let length = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, length <= maxBytes,
+          let length = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, length <= maxResourceBytes,
           let source = CGImageSourceCreateWithURL(file as CFURL, nil),
           CGImageSourceGetType(source) as String? == mimeType,
           CGImageSourceGetStatus(source) == .statusComplete else {
@@ -125,8 +125,8 @@ struct LocalResources: URLSchemeHandler {
             let member = String(url.path.dropFirst())
             let file = root.appendingPathComponent(member).resolvingSymlinksInPath().standardizedFileURL
             guard let mime = types[member], file.path.hasPrefix(root.path + "/"),
-                  let length = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, length <= maxBytes,
-                  let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count <= maxBytes else {
+                  let length = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, length <= maxResourceBytes,
+                  let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count <= maxResourceBytes else {
                 continuation.finish(throwing: URLError(.fileDoesNotExist))
                 return
             }
@@ -159,7 +159,7 @@ struct LocalNavigation: WebPage.NavigationDeciding {
 }
 
 @MainActor
-func measurePage(_ url: URL, width: Int, resources: LocalResources, blocker: WKContentRuleList) async -> LayoutMeasurement? {
+func measurePage(_ url: URL, width: Int, height: Int, resources: LocalResources, blocker: WKContentRuleList) async -> LayoutMeasurement? {
     var configuration = WebPage.Configuration()
     configuration.websiteDataStore = .nonPersistent()
     configuration.defaultNavigationPreferences.allowsContentJavaScript = false
@@ -167,7 +167,7 @@ func measurePage(_ url: URL, width: Int, resources: LocalResources, blocker: WKC
     configuration.urlSchemeHandlers[scheme] = resources
     configuration.userContentController.add(blocker)
     let page = WebPage(configuration: configuration, navigationDecider: LocalNavigation(document: url))
-    let size = NSSize(width: CGFloat(width), height: 780)
+    let size = NSSize(width: CGFloat(width), height: CGFloat(height))
     let host = NSHostingView(rootView: WebView(page).frame(width: size.width, height: size.height))
     let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                           backing: .buffered, defer: false)
@@ -250,7 +250,7 @@ func measurePage(_ url: URL, width: Int, resources: LocalResources, blocker: WKC
             viewport_escapes: viewportEscapes,
             images: images
           });
-        """, arguments: ["expectedWidth": width, "expectedHeight": 780], contentWorld: .defaultClient)
+        """, arguments: ["expectedWidth": width, "expectedHeight": height], contentWorld: .defaultClient)
             try Task.checkCancellation()
             guard let json = result as? String else { return }
             measurement = try JSONDecoder().decode(LayoutMeasurement.self, from: Data(json.utf8))
@@ -274,7 +274,8 @@ func measurePage(_ url: URL, width: Int, resources: LocalResources, blocker: WKC
 }
 
 @MainActor
-func inspectLayout(root: URL, types: [String: String], members: [String]) async throws -> [LayoutReport] {
+func inspectLayout(root: URL, types: [String: String], members: [String],
+                   viewport: PreviewRequest.Viewport) async throws -> [LayoutReport] {
     _ = NSApplication.shared
     guard NSApplication.shared.setActivationPolicy(.accessory) else { throw URLError(.cannotCreateFile) }
     let rules = """
@@ -290,13 +291,13 @@ func inspectLayout(root: URL, types: [String: String], members: [String]) async 
     let resources = LocalResources(root: root.resolvingSymlinksInPath().standardizedFileURL, types: types)
     var checks: [LayoutReport] = []
     for member in members {
-        for width in [390, 900] {
+        for width in viewport.widths {
             var location = URLComponents()
             location.scheme = "bookrefine"
             location.host = "preview"
             location.path = "/" + member
             guard let url = location.url else { throw URLError(.badURL) }
-            let measurement = await measurePage(url, width: width, resources: resources, blocker: blocker)
+            let measurement = await measurePage(url, width: width, height: viewport.height, resources: resources, blocker: blocker)
             checks.append(LayoutReport(member: member, width: width, measurement: measurement))
         }
     }
@@ -305,6 +306,13 @@ func inspectLayout(root: URL, types: [String: String], members: [String]) async 
 
 struct PreviewRequest: Decodable {
     enum Mode: String, Decodable { case layout, raster }
+    struct Viewport: Decodable {
+        let widths: [Int]
+        let height: Int
+    }
+
+    let version: Int
+    let viewport: Viewport?
     let mode: Mode
     let types: [String: String]
     let members: [String]
@@ -315,12 +323,21 @@ guard args.count == 3 else { exit(2) }
 let directory = URL(fileURLWithPath: args[0], isDirectory: true).standardizedFileURL
 do {
     let request = try JSONDecoder().decode(PreviewRequest.self, from: Data(contentsOf: URL(fileURLWithPath: args[1])))
+    guard request.version == 1 else { throw URLError(.cannotParseResponse) }
     let types = request.types
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.sortedKeys]
     let report: Data
     if request.mode == .layout {
-        report = try encoder.encode(await inspectLayout(root: directory, types: types, members: request.members))
+        guard let viewport = request.viewport,
+              (1...12).contains(request.members.count),
+              (1...4).contains(viewport.widths.count),
+              Set(viewport.widths).count == viewport.widths.count,
+              viewport.widths.allSatisfy({ (1...4096).contains($0) }),
+              (1...4096).contains(viewport.height) else { throw URLError(.cannotParseResponse) }
+        report = try encoder.encode(
+            await inspectLayout(root: directory, types: types, members: request.members, viewport: viewport)
+        )
     } else {
         let result = types.keys.sorted().map { member in
             let target = directory.appendingPathComponent(member).standardizedFileURL

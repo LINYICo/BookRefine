@@ -13,9 +13,9 @@ from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
 import pytest
-from epub_fixtures import make_bilingual_epub3, make_multichapter_epub2, make_valid_png
 
-import epub_safe
+from bookrefine.scripts import epub_safe
+from tests.epub_fixtures import make_bilingual_epub3, make_multichapter_epub2, make_valid_png
 
 
 def test_xml_external_entity_and_limit_enforced(tmp_path):

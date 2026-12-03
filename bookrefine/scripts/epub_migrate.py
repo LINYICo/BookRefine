@@ -1,4 +1,5 @@
 import posixpath
+from hashlib import sha256
 from pathlib import Path
 
 from lxml import etree
@@ -13,12 +14,12 @@ from .epub_safe import (
     SVG,
     XHTML,
     XML_LANG,
+    CheckedPackage,
     local_target,
     relative_target,
     required,
     serialize,
     set_modified,
-    single_package,
     tag,
 )
 
@@ -131,14 +132,14 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
     return serialize(root, html=True), labels
 
 
-def migrate_epub2(source: Path, output: Path, report_dir: Path) -> dict:
-    if not source.is_file() or output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
+def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path) -> dict:
+    if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
         raise ValueError("Choose a readable source and an unused .epub destination")
-    source_digest = epub_safe.sha256_file(source)
     replacements = {}
-    with epub_safe.checked_epub(source) as archive:
+    with epub_safe.checked_package(source, editing=True) as book:
+        source, archive, package, root, source_digest = book
+        assert source_digest is not None
         names = set(archive.namelist())
-        package, root = single_package(archive)
         if root.get("version") != "2.0":
             raise ValueError("Migration expects an EPUB 2 package")
         metadata = required(root, tag(OPF, "metadata"))
@@ -160,7 +161,8 @@ def migrate_epub2(source: Path, output: Path, report_dir: Path) -> dict:
             raise ValueError("Missing or ambiguous NCX manifest item")
         ncx_item = by_id[spine.get("toc")]
         ncx_path, _ = local_target(package, ncx_item.get("href", ""))
-        ncx = epub_safe.parse_xml(epub_safe.read_xml_member(archive, ncx_path)).getroot()
+        ncx_bytes = epub_safe.read_xml_member(archive, ncx_path)
+        ncx = epub_safe.parse_xml(ncx_bytes).getroot()
         original_ncx = serialize(ncx)
         nav_path = posixpath.join(posixpath.dirname(package), "bookrefine-nav.xhtml")
         while nav_path in names:
@@ -194,12 +196,15 @@ def migrate_epub2(source: Path, output: Path, report_dir: Path) -> dict:
             root.remove(tours)
 
         documents = {}
+        original_documents = {}
         for item in items:
             media = item.get("media-type")
             if media != "application/xhtml+xml":
                 continue
             member, _ = local_target(package, item.get("href", ""))
-            doc = epub_safe.parse_legacy_xhtml(epub_safe.read_xml_member(archive, member)).getroot()
+            raw = epub_safe.read_xml_member(archive, member)
+            original_documents[member] = sha256(raw).digest()
+            doc = epub_safe.parse_legacy_xhtml(raw).getroot()
             if doc.tag != tag(XHTML, "html") or any(isinstance(node, etree._Entity) for node in doc.iter()):
                 raise ValueError(f"Review unsupported XHTML markup or entity: {member}")
             documents[member] = doc
@@ -224,7 +229,9 @@ def migrate_epub2(source: Path, output: Path, report_dir: Path) -> dict:
                 heading = etree.SubElement(head, tag(XHTML, "title"))
             if not "".join(heading.itertext()).strip():
                 heading.text = labels.get(member, title)
-            replacements[member] = serialize(doc, html=True)
+            data = serialize(doc, html=True)
+            if sha256(data).digest() != original_documents[member]:
+                replacements[member] = data
         migrate_metadata(root, metadata)
         root.set("version", "3.0")
         etree.SubElement(
@@ -236,9 +243,8 @@ def migrate_epub2(source: Path, output: Path, report_dir: Path) -> dict:
             **{"media-type": "application/xhtml+xml"},
         )
         replacements[package] = serialize(root)
-        if (updated_ncx := serialize(ncx)) != original_ncx:
+        if (updated_ncx := serialize(ncx)) not in (original_ncx, ncx_bytes):
             replacements[ncx_path] = updated_ncx
-        replacements = {member: data for member, data in replacements.items() if archive.read(member) != data}
 
     return epub_safe.validate_edit(
         source, output, report_dir, "migration", source_digest, replacements, additions={nav_path: nav}

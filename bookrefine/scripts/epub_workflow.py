@@ -1,4 +1,3 @@
-import argparse
 import json
 import sys
 from collections.abc import Callable
@@ -8,29 +7,31 @@ from zipfile import BadZipFile
 
 from lxml import etree
 
+from .cli_support import ArgumentParser, print_error
 from .epub_migrate import migrate_epub2
 from .epub_review import check_layout, edit_metadata, replace_cover
-from .epub_safe import checked_epub, sha256_file, single_package
+from .epub_safe import CheckedPackage, checked_package, sha256_file
 
 
-def edit_book(source: Path, output: Path, reports: Path, operation: Callable[[Path, Path, Path], dict]) -> dict:
+def edit_book(
+    source: Path, output: Path, reports: Path, operation: Callable[[Path | CheckedPackage, Path, Path], dict]
+) -> dict:
     if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
         raise ValueError("Choose an unused .epub destination")
-    with checked_epub(source) as archive:
-        version = single_package(archive)[1].get("version")
-    if version == "3.0":
-        return operation(source, output, reports)
-    if version != "2.0":
-        raise ValueError("Unsupported EPUB version")
-    digest = sha256_file(source)
-    with TemporaryDirectory(prefix=".bookrefine-migrate-", dir=output.parent) as folder:
-        baseline = Path(folder) / "baseline.epub"
-        candidate = Path(folder) / "candidate.epub"
-        migrate_epub2(source, baseline, reports / "migration")
-        result = operation(baseline, candidate, reports / "edit")
-        if sha256_file(source) != digest:
-            raise ValueError("Source EPUB changed during editing")
-        output.hardlink_to(baseline if result["action"] == "keep" else candidate)
+    with checked_package(source, editing=True) as book:
+        version = book.root.get("version")
+        if version == "3.0":
+            return operation(book, output, reports)
+        if version != "2.0":
+            raise ValueError("Unsupported EPUB version")
+        with TemporaryDirectory(prefix=".bookrefine-migrate-", dir=output.parent) as folder:
+            baseline = Path(folder) / "baseline.epub"
+            candidate = Path(folder) / "candidate.epub"
+            migrate_epub2(book, baseline, reports / "migration")
+            result = operation(baseline, candidate, reports / "edit")
+            if sha256_file(source) != book.digest:
+                raise ValueError("Source EPUB changed during editing")
+            output.hardlink_to(baseline if result["action"] == "keep" else candidate)
     return {
         **result,
         "action": "migrate" if result["action"] == "keep" else result["action"],
@@ -40,20 +41,20 @@ def edit_book(source: Path, output: Path, reports: Path, operation: Callable[[Pa
 
 
 def layout_book(source: Path, members: list[str]) -> dict:
-    with checked_epub(source) as archive:
-        version = single_package(archive)[1].get("version")
-    if version == "3.0":
-        return check_layout(source, members)
-    if version != "2.0":
-        raise ValueError("Unsupported EPUB version")
-    with TemporaryDirectory(prefix="bookrefine-layout-migration-") as folder:
-        baseline = Path(folder) / "baseline.epub"
-        migrate_epub2(source, baseline, Path(folder) / "reports")
-        return {**check_layout(baseline, members), "migrated_for_preview": True}
+    with checked_package(source) as book:
+        version = book.root.get("version")
+        if version == "3.0":
+            return check_layout(book, members)
+        if version != "2.0":
+            raise ValueError("Unsupported EPUB version")
+        with TemporaryDirectory(prefix="bookrefine-layout-migration-") as folder:
+            baseline = Path(folder) / "baseline.epub"
+            migrate_epub2(book, baseline, Path(folder) / "reports")
+            return {**check_layout(baseline, members), "migrated_for_preview": True}
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="epub-workflow")
+    parser = ArgumentParser(prog="epub-workflow")
     commands = parser.add_subparsers(dest="command", required=True)
     for name in ("migrate", "replace-cover", "metadata"):
         edit = commands.add_parser(name)
@@ -100,7 +101,7 @@ def main(argv=None):
                 ),
             )
     except (ValueError, OSError, BadZipFile, KeyError, TypeError, etree.XMLSyntaxError) as error:
-        print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
+        print_error(error)
         return 1
     print(json.dumps(result, ensure_ascii=False))
     return int(args.command == "layout" and result["status"] != "pass")

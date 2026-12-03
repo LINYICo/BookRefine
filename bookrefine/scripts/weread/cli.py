@@ -5,17 +5,13 @@ import json
 import os
 import sys
 
+from ..cli_support import ArgumentParser, print_error
 from . import auth
 from .client import SEARCH_SCOPES, WeReadClient
 
 
-class Parser(argparse.ArgumentParser):
-    def error(self, message):
-        self.exit(2, '{"error":"Invalid arguments. Use --help for usage."}\n')
-
-
 def main(argv=None):
-    parser = Parser(prog="weread")
+    parser = ArgumentParser(prog="weread")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("auth").add_argument("action", choices=["set", "verify", "clear"])
     commands.add_parser("book").add_argument("book_id")
@@ -43,7 +39,7 @@ def main(argv=None):
         else:
             result = getattr(WeReadClient(auth.read_key()), command)(**params)
     except auth.WeReadError as exc:
-        print(json.dumps({"error": str(exc)}), file=sys.stderr)
+        print_error(exc)
         return 1
     print(json.dumps(result))
     return 0

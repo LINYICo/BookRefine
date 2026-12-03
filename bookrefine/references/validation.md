@@ -43,6 +43,10 @@ Use [Safari MCP](https://webkit.org/blog/18136/introducing-the-safari-mcp-server
 
 Report document-based platform checks, EPUBCheck, integrity, and WebKit results separately. The user can optionally inspect visual rendering in Apple Books.
 
+The native preview receives a versioned JSON request with the declared media types, selected members, and any layout viewport dimensions. The Swift helper returns a separate JSON result file. Python bounds staged resources and reports, and Swift independently limits resource reads and rendering.
+
+Both command-line tools write error objects with an `error` field to standard error. Invalid arguments exit with status 2, and workflow errors exit with status 1. Layout results that need review also exit with status 1 and write their result to standard output.
+
 ## Safety helpers
 
 - `checked_epub()`: check ZIP paths, mimetype, compression, resource limits, and protection.
