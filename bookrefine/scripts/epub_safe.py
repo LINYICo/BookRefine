@@ -44,6 +44,7 @@ LIMIT_XML = 16 * 1024**2
 LIMIT_CHECK_OUTPUT = 16 * 1024**2
 EPUBCHECK_TIMEOUT = 180
 CHUNK_SIZE = 1024**2
+EPUB_COMPRESSION_LEVEL = 3
 
 _BLOCK_TAGS = frozenset(
     {
@@ -372,7 +373,13 @@ def package_paths(archive: ZipFile) -> list[str]:
 
 
 def _spine_and_docs(
-    archive: ZipFile, names: set[str], *, read_text: bool, read_links: bool
+    archive: ZipFile,
+    names: set[str],
+    member_digests: dict[str, str],
+    readings: dict[tuple[str, str, bool], tuple[str | None, list | None]],
+    *,
+    read_text: bool,
+    read_links: bool,
 ) -> tuple[list, dict[str, str], dict[str, list], list[str]]:
     rootfiles = package_paths(archive)
     _require(bool(rootfiles), "No OPF package listed in container.xml")
@@ -416,26 +423,37 @@ def _spine_and_docs(
         spines.append((pkg, direction, seq))
         if not (read_text or read_links):
             continue
+        legacy = root.get("version") == "2.0"
         for member, _ in seq:
             if member in text_hashes or member in links:
                 continue
             if member not in xhtml_docs or member in nav_docs:
                 skipped.add(member)
                 continue
-            raw = read_xml_member(archive, member)
-            document = parse_legacy_xhtml(raw) if root.get("version") == "2.0" else parse_xml(raw)
-            body = document.getroot().find(f"{{{XHTML}}}body")
-            if body is None:
-                raise ValueError(f"Missing XHTML body: {member}")
-            if read_text:
-                text_hashes[member] = _hash_reading_text(body)
-            if read_links:
-                links[member] = [
-                    (element.tag, attr, value)
-                    for element in body.iter()
-                    for attr, value in sorted(element.attrib.items())
-                    if attr in {"id", "href", "src", "{http://www.w3.org/1999/xlink}href"} and value
-                ]
+            key = (member, member_digests[member], legacy)
+            if key not in readings:
+                raw = read_xml_member(archive, member)
+                document = parse_legacy_xhtml(raw) if legacy else parse_xml(raw)
+                body = document.getroot().find(f"{{{XHTML}}}body")
+                if body is None:
+                    raise ValueError(f"Missing XHTML body: {member}")
+                text_hash = _hash_reading_text(body) if read_text else None
+                reading_links = (
+                    [
+                        (element.tag, attr, value)
+                        for element in body.iter()
+                        for attr, value in sorted(element.attrib.items())
+                        if attr in {"id", "href", "src", XLINK_HREF} and value
+                    ]
+                    if read_links
+                    else None
+                )
+                readings[key] = text_hash, reading_links
+            text_hash, reading_links = readings[key]
+            if text_hash is not None:
+                text_hashes[member] = text_hash
+            if reading_links is not None:
+                links[member] = reading_links
     return spines, text_hashes, links, sorted(skipped)
 
 
@@ -489,16 +507,19 @@ def _replace_members(
 
         with TemporaryDirectory(prefix=".bookrefine-", dir=output.parent) as tmp:
             staged = Path(tmp) / "candidate.epub"
-            with ZipFile(staged, "x") as out_zip:
+            with ZipFile(staged, "x", compresslevel=EPUB_COMPRESSION_LEVEL) as out_zip:
                 out_zip.comment = archive.comment
                 for info in archive.infolist():
                     name = info.filename
+                    entry = copy(info)
+                    if entry.compress_type == ZIP_DEFLATED:
+                        entry.compress_level = EPUB_COMPRESSION_LEVEL
                     if info.is_dir():
-                        out_zip.writestr(copy(info), b"")
+                        out_zip.writestr(entry, b"")
                     elif name in changed:
-                        out_zip.writestr(copy(info), replacements[name])
+                        out_zip.writestr(entry, replacements[name])
                     else:
-                        with archive.open(info) as src_member, out_zip.open(copy(info), "w") as dst_member:
+                        with archive.open(info) as src_member, out_zip.open(entry, "w") as dst_member:
                             digest = None if name in before else sha256()
                             while chunk := src_member.read(CHUNK_SIZE):
                                 if digest is not None:
@@ -546,6 +567,7 @@ def compare_epubs(
     _require(not source.samefile(candidate), "Source and candidate must be different files")
 
     snapshots = []
+    readings: dict[tuple[str, str, bool], tuple[str | None, list | None]] = {}
     for index, path in enumerate((source, candidate)):
         fingerprint = _verified[index] if _verified is not None else None
         with path.open("rb") as stream, ZipFile(stream) as archive:
@@ -553,7 +575,7 @@ def compare_epubs(
             names = check_zip(archive, stream)
             members = fingerprint.members if fingerprint is not None else archive_hashes(archive)
             spines, texts, links, skipped = (
-                _spine_and_docs(archive, names, read_text=preserve_text, read_links=preserve_links)
+                _spine_and_docs(archive, names, members, readings, read_text=preserve_text, read_links=preserve_links)
                 if preserve_spine or preserve_text or preserve_links
                 else ([], {}, {}, [])
             )

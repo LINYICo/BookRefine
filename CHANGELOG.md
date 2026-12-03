@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Improvements
+
+- Test native cache reuse, invalidation, concurrent builds, and unsafe cache entries. Add opt-in verification of the Keychain credential lifecycle on macOS.
+
+### Optimizations
+
+- Speed up EPUB rewrites with a lower DEFLATE compression level and reuse reading-text and link analysis for byte-identical XHTML parsed in the same mode.
+
 ### Fixes
 
 - Keep Swift toolchain diagnostics out of structured command-line errors.

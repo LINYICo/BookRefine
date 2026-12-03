@@ -85,6 +85,14 @@ epubcheck --version
 bookrefine/.venv/bin/python -m pytest -c bookrefine/pyproject.toml tests
 ```
 
+Run the native credential test from a macOS session with an unlocked Keychain. The test uses a disposable service name and a synthetic credential.
+
+```sh
+BOOKREFINE_TEST_KEYCHAIN=1 bookrefine/.venv/bin/python -m pytest -c bookrefine/pyproject.toml tests/test_weread_keychain.py
+```
+
+Keep real-book test candidates and reports in a separate subdirectory beside the test books.
+
 Run full macOS acceptance against a Git snapshot:
 
 ```sh

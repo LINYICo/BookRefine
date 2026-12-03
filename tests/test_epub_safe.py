@@ -13,7 +13,7 @@ from unittest.mock import patch
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
 import pytest
-from epub_fixtures import make_bilingual_epub3, make_valid_png
+from epub_fixtures import make_bilingual_epub3, make_multichapter_epub2, make_valid_png
 
 import epub_safe
 
@@ -31,6 +31,21 @@ def test_xml_external_entity_and_limit_enforced(tmp_path):
     oversized = b"<r>" + (b"x" * (epub_safe.LIMIT_XML + 1)) + b"</r>"
     with pytest.raises(ValueError, match="exceeds size limit"):
         epub_safe.parse_xml(oversized)
+
+
+def test_fidelity_comparison_keeps_epub2_and_epub3_xhtml_parsing_separate(tmp_path):
+    fixture, source, candidate = (tmp_path / f"{name}.epub" for name in ("fixture", "source", "candidate"))
+    chapter = "OEBPS/ch1.xhtml"
+    package = "OEBPS/content.opf"
+    make_multichapter_epub2(fixture)
+    with ZipFile(fixture) as book:
+        chapter_data = book.read(chapter).replace(b"<p>", b"<p>&nbsp;", 1)
+        package_data = book.read(package).replace(b'version="2.0"', b'version="3.0"', 1)
+    epub_safe.replace_members(fixture, source, {chapter: chapter_data})
+    epub_safe.replace_members(source, candidate, {package: package_data})
+
+    with pytest.raises(ValueError, match="Unresolved entity"):
+        epub_safe.compare_epubs(source, candidate, expected_changed={package}, preserve_text=True)
 
 
 @pytest.mark.parametrize("member, mime", [("../escape.xhtml", epub_safe.MEDIA_TYPE), ("ch.xhtml", b"invalid")])
