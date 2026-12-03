@@ -41,35 +41,42 @@ final class KeyEntry: NSObject {
         )
     }
 
+    func showFeedback(_ message: String) {
+        feedback.stringValue = message
+        if let window = feedback.window, let content = window.contentView {
+            window.setContentSize(content.fittingSize)
+        }
+    }
+
     @objc func pasteKey(_ sender: Any?) {
         guard let pasted = NSPasteboard.general.string(forType: .string) else {
-            feedback.stringValue = text("The clipboard has no text to paste.", "剪贴板中没有可粘贴的文本。")
+            showFeedback(text("The clipboard has no text to paste.", "剪贴板中没有可粘贴的文本。"))
             return
         }
         let value = pasted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard validKey(Data(value.utf8)) else {
-            feedback.stringValue = text("Copy a WeChat Reading API key that starts with wrk-.", "请复制以 wrk- 开头的微信读书 API Key。")
+            showFeedback(text("Copy a WeChat Reading API key that starts with wrk-.", "请复制以 wrk- 开头的微信读书 API Key。"))
             return
         }
         field.abortEditing()
         field.stringValue = value
         field.window?.makeFirstResponder(field)
         field.currentEditor()?.selectedRange = NSRange(location: value.utf16.count, length: 0)
-        feedback.stringValue = descriptionText
+        showFeedback(descriptionText)
     }
 
     @objc func saveKey(_ sender: Any?) {
         let data = Data((field.currentEditor()?.string ?? field.stringValue).utf8)
         guard validKey(data) else {
-            feedback.stringValue = text("Enter an API key that starts with wrk-.", "请输入以 wrk- 开头的 API Key。")
+            showFeedback(text("Enter an API key that starts with wrk-.", "请输入以 wrk- 开头的 API Key。"))
             field.window?.makeFirstResponder(field)
             return
         }
         guard storeKey(data) else {
-            feedback.stringValue = text(
+            showFeedback(text(
                 "Keychain could not save the key. Check access and try again.",
                 "钥匙串未能保存密钥。请检查访问权限后重试。"
-            )
+            ))
             return
         }
         NSApplication.shared.stopModal(withCode: .OK)
@@ -83,8 +90,11 @@ final class KeyEntry: NSObject {
         let app = NSApplication.shared
         guard app.setActivationPolicy(.regular) else { return 1 }
         app.finishLaunching()
+        let width: CGFloat = 408
+        let horizontalInset: CGFloat = 24
+        let verticalInset: CGFloat = 20
         let window = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 408, height: 192),
+            contentRect: NSRect(x: 0, y: 0, width: width, height: 160),
             styleMask: [.titled, .fullSizeContentView],
             backing: .buffered,
             defer: false
@@ -96,11 +106,11 @@ final class KeyEntry: NSObject {
         window.isMovableByWindowBackground = true
 
         let heading = NSTextField(labelWithString: title)
-        heading.font = .systemFont(ofSize: 18, weight: .semibold)
+        heading.font = .systemFont(ofSize: 14, weight: .semibold)
         feedback.font = .systemFont(ofSize: 13)
         feedback.textColor = .secondaryLabelColor
         feedback.maximumNumberOfLines = 2
-        feedback.stringValue = descriptionText
+        feedback.preferredMaxLayoutWidth = width - 2 * horizontalInset
 
         field.placeholderString = "wrk-…"
         field.setAccessibilityLabel(text("WeChat Reading API key", "微信读书 API Key"))
@@ -128,19 +138,21 @@ final class KeyEntry: NSObject {
             content.addSubview(view)
         }
         NSLayoutConstraint.activate([
-            heading.topAnchor.constraint(equalTo: content.topAnchor, constant: 26),
-            heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 24),
-            feedback.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 7),
+            content.widthAnchor.constraint(equalToConstant: width),
+            heading.topAnchor.constraint(equalTo: content.topAnchor, constant: verticalInset),
+            heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: horizontalInset),
+            feedback.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 6),
             feedback.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
-            feedback.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -24),
-            field.topAnchor.constraint(equalTo: feedback.bottomAnchor, constant: 14),
+            feedback.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -horizontalInset),
+            field.topAnchor.constraint(equalTo: feedback.bottomAnchor, constant: 12),
             field.leadingAnchor.constraint(equalTo: feedback.leadingAnchor),
             field.trailingAnchor.constraint(equalTo: feedback.trailingAnchor),
             field.heightAnchor.constraint(equalToConstant: 28),
             buttons.trailingAnchor.constraint(equalTo: field.trailingAnchor),
-            buttons.topAnchor.constraint(greaterThanOrEqualTo: field.bottomAnchor, constant: 13),
-            buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -19)
+            buttons.topAnchor.constraint(equalTo: field.bottomAnchor, constant: 12),
+            buttons.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -verticalInset)
         ])
+        showFeedback(descriptionText)
         window.initialFirstResponder = field
         window.center()
         app.activate()
