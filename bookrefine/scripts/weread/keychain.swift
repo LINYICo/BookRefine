@@ -41,7 +41,7 @@ final class KeyEntry: NSObject {
         )
     }
 
-    func pasteKey() {
+    @objc func pasteKey(_ sender: Any?) {
         guard let pasted = NSPasteboard.general.string(forType: .string) else {
             feedback.stringValue = text("The clipboard has no text to paste.", "剪贴板中没有可粘贴的文本。")
             return
@@ -51,12 +51,10 @@ final class KeyEntry: NSObject {
             feedback.stringValue = text("Copy a WeChat Reading API key that starts with wrk-.", "请复制以 wrk- 开头的微信读书 API Key。")
             return
         }
-        if let editor = field.currentEditor() as? NSTextView {
-            editor.insertText(value, replacementRange: NSRange(location: 0, length: editor.string.utf16.count))
-        } else {
-            field.stringValue = value
-            field.window?.makeFirstResponder(field)
-        }
+        field.abortEditing()
+        field.stringValue = value
+        field.window?.makeFirstResponder(field)
+        field.currentEditor()?.selectedRange = NSRange(location: value.utf16.count, length: 0)
         feedback.stringValue = descriptionText
     }
 
@@ -98,7 +96,7 @@ final class KeyEntry: NSObject {
         window.isMovableByWindowBackground = true
 
         let heading = NSTextField(labelWithString: title)
-        heading.font = .systemFont(ofSize: 22, weight: .semibold)
+        heading.font = .systemFont(ofSize: 18, weight: .semibold)
         feedback.font = .systemFont(ofSize: 13)
         feedback.textColor = .secondaryLabelColor
         feedback.maximumNumberOfLines = 2
@@ -106,6 +104,14 @@ final class KeyEntry: NSObject {
 
         field.placeholderString = "wrk-…"
         field.setAccessibilityLabel(text("WeChat Reading API key", "微信读书 API Key"))
+        let edit = NSMenu(title: text("Edit", "编辑"))
+        let paste = edit.addItem(withTitle: text("Paste", "粘贴"), action: #selector(pasteKey(_:)), keyEquivalent: "v")
+        paste.target = self
+        let mainMenu = NSMenu()
+        let editItem = NSMenuItem()
+        mainMenu.addItem(editItem)
+        mainMenu.setSubmenu(edit, for: editItem)
+        app.mainMenu = mainMenu
         let dismiss = NSButton(title: text("Cancel", "取消"), target: self, action: #selector(cancel(_:)))
         dismiss.keyEquivalent = "\u{1b}"
         let save = NSButton(title: text("Save Key", "保存密钥"), target: self, action: #selector(saveKey(_:)))
@@ -139,9 +145,10 @@ final class KeyEntry: NSObject {
         window.center()
         app.activate()
         let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard event.window === window, event.charactersIgnoringModifiers?.lowercased() == "v",
-                  event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command else { return event }
-            self?.pasteKey()
+            let shortcuts: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
+            guard app.modalWindow === window, event.charactersIgnoringModifiers?.lowercased() == "v",
+                  event.modifierFlags.intersection(shortcuts) == .command else { return event }
+            self?.pasteKey(nil)
             return nil
         }
         defer {
