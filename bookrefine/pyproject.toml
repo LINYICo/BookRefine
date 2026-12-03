@@ -30,3 +30,6 @@ pythonpath = ["..", "scripts", "../tests"]
 
 [tool.ty.environment]
 extra-paths = ["..", "scripts", "../tests"]
+
+[tool.ty.analysis]
+allowed-unresolved-imports = ["lxml.etree"]
