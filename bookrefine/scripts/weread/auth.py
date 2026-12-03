@@ -40,7 +40,7 @@ def _credential(action: str, value: str | None = None) -> str | None:
             return checked_key(result.stdout.decode()) if action == "get" else None
         if result.returncode == 3 and action == "get":
             return None
-    except (OSError, ValueError, subprocess.SubprocessError):
+    except OSError, ValueError, subprocess.SubprocessError:
         pass
     raise WeReadError("Keychain access failed. Check Swift and Keychain permissions.")
 
