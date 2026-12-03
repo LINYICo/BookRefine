@@ -2,7 +2,7 @@
 
 ## Candidate files and delivery
 
-Use an unused output and report directory. Preserve the original and record its SHA-256. Stage edits in a private temporary directory beside the destination. Verify the authorized member changes, reading order, text, links, and source digest before publishing the candidate with a hard link. Never overwrite an existing destination.
+Use an unused output and report directory. Preserve the original and record its SHA-256. Stage edits in a private temporary directory beside the destination. Verify the authorized member changes, reading order, text, links, and both archive digests before publishing the candidate with a hard link. Reuse member digests only for byte-identical verified archives. Never overwrite an existing destination.
 
 For migration, compare the original with the EPUB 3 baseline, then compare that baseline with the edited candidate. Report changes and unsupported checks. Preserve raw validation reports.
 

@@ -472,3 +472,26 @@ def test_assert_no_new_diagnostics_blocks_regressions():
     epub_safe.assert_no_new_diagnostics(before, same)
     with pytest.raises(ValueError, match="New EPUBCheck diagnostics"):
         epub_safe.assert_no_new_diagnostics(before, worse)
+
+
+def test_verified_member_fingerprints_reuse_and_reject_changed_bytes(tmp_path, monkeypatch):
+    source, candidate = (tmp_path / f"{name}.epub" for name in ("source", "candidate"))
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        member = "OPS/package.opf"
+        opf = archive.read(member).replace(b"Test Author", b"Verified Author")
+    _, fingerprints = epub_safe._replace_members(source, candidate, {member: opf})
+    expected = epub_safe.compare_epubs(source, candidate, preserve_spine=True, preserve_text=True, preserve_links=True)
+
+    def redundant_read(_):
+        pytest.fail("Already verified member digests should not be recomputed")
+
+    monkeypatch.setattr(epub_safe, "archive_hashes", redundant_read)
+    actual = epub_safe.compare_epubs(
+        source, candidate, preserve_spine=True, preserve_text=True, preserve_links=True, _verified=fingerprints
+    )
+    assert actual == expected
+    with candidate.open("ab") as stream:
+        stream.write(b"changed")
+    with pytest.raises(ValueError, match="changed after member verification"):
+        epub_safe.compare_epubs(source, candidate, _verified=fingerprints)

@@ -2,6 +2,7 @@ import json
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from typing import Literal, NotRequired, TypedDict, cast, overload
 from zipfile import ZipFile
 
 from lxml import etree
@@ -72,11 +73,13 @@ def replace_cover(
         member, _ = local_target(package, covers[0].get("href", ""))
         if covers[0].get("media-type") != mime:
             raise ValueError("Supply an image matching the existing cover media type")
-        if data == archive.read(member):
+        if archive.getinfo(member).file_size == len(data) and data == archive.read(member):
             return {"action": "keep"}
         set_modified(metadata)
-        replacements = {member: data, package: serialize(root)}
-        replacements = {name: value for name, value in replacements.items() if archive.read(name) != value}
+        replacements = {member: data}
+        updated_package = serialize(root)
+        if archive.read(package) != updated_package:
+            replacements[package] = updated_package
     result = epub_safe.validate_edit(
         source, output, report_dir, "cover", digest, replacements, allow_existing_diagnostics=allow_existing_diagnostics
     )
@@ -142,7 +145,96 @@ def stage_members(archive: ZipFile, root: Path, types: dict[str, str]) -> list[s
     return skipped
 
 
-def run_native(mode: str, stage: Path, types: dict[str, str], *members: str) -> list[dict]:
+class RasterReport(TypedDict):
+    member: str
+    status: Literal["ok", "invalid_image", "image_limit", "scan_failed"]
+    dimensions: NotRequired[list[int]]
+    frame_count: NotRequired[int]
+
+
+class ImageMeasurement(TypedDict):
+    loaded: bool
+    width: int
+    height: int
+
+
+class LayoutReport(TypedDict):
+    member: str
+    width: int
+    incomplete: NotRequired[bool]
+    viewport_width: NotRequired[int]
+    content_width: NotRequired[int]
+    viewport_height: NotRequired[int]
+    content_height: NotRequired[int]
+    viewport_escapes: NotRequired[bool]
+    images: NotRequired[list[ImageMeasurement]]
+    overflow: NotRequired[bool]
+    missing_images: NotRequired[int]
+
+
+def valid_size(value: object) -> bool:
+    return type(value) is int and value >= 0
+
+
+def validate_native_report(mode: str, records: object, types: dict[str, str], members: tuple[str, ...]) -> None:
+    if not isinstance(records, list) or any(not isinstance(row, dict) for row in records):
+        raise ValueError("Native EPUB report must contain an array of result objects")
+    if mode == "raster":
+        if len(records) != len(types) or {row.get("member") for row in records} != set(types):
+            raise ValueError("Native image report does not match the requested resources")
+        for row in records:
+            if row.get("status") not in ("ok", "invalid_image", "image_limit", "scan_failed"):
+                raise ValueError("Invalid native image status")
+            if row["status"] == "ok":
+                dimensions = row.get("dimensions")
+                count = row.get("frame_count")
+                if (
+                    not isinstance(dimensions, list)
+                    or len(dimensions) != 2
+                    or not all(type(v) is int and v > 0 for v in dimensions)
+                    or type(count) is not int
+                    or not 1 <= count <= 60
+                ):
+                    raise ValueError("Invalid native image measurement")
+        return
+    expected = [(member, width) for member in members for width in (390, 900)]
+    if [(row.get("member"), row.get("width")) for row in records] != expected:
+        raise ValueError("Native layout report does not match the requested pages")
+    for row in records:
+        if row.get("incomplete") is True:
+            continue
+        if (
+            not all(
+                valid_size(row.get(key))
+                for key in ("viewport_width", "content_width", "viewport_height", "content_height")
+            )
+            or row["viewport_width"] == 0
+            or row["viewport_height"] == 0
+            or type(row.get("viewport_escapes")) is not bool
+            or not isinstance(row.get("images"), list)
+            or len(row["images"]) > 512
+            or any(
+                not isinstance(image, dict)
+                or type(image.get("loaded")) is not bool
+                or not valid_size(image.get("width"))
+                or not valid_size(image.get("height"))
+                for image in row["images"]
+            )
+        ):
+            raise ValueError("Invalid native layout measurement")
+
+
+@overload
+def run_native(mode: Literal["raster"], stage: Path, types: dict[str, str], *members: str) -> list[RasterReport]: ...
+
+
+@overload
+def run_native(mode: Literal["layout"], stage: Path, types: dict[str, str], *members: str) -> list[LayoutReport]: ...
+
+
+def run_native(
+    mode: Literal["raster", "layout"], stage: Path, types: dict[str, str], *members: str
+) -> list[RasterReport] | list[LayoutReport]:
     if not types:
         return []
     script = Path(__file__).with_name("epub_preview.swift")
@@ -163,13 +255,8 @@ def run_native(mode: str, stage: Path, types: dict[str, str], *members: str) -> 
             if len(data) > MAX_CANDIDATE_SIZE:
                 raise ValueError("Native EPUB report exceeds the size limit")
             records = json.loads(data)
-            if not isinstance(records, list) or any(not isinstance(record, dict) for record in records):
-                raise ValueError("Native EPUB report must contain an array of result objects")
-            if mode == "raster" and (
-                len(records) != len(types) or {record.get("member") for record in records} != set(types)
-            ):
-                raise ValueError("Native image report does not match the requested resources")
-            return records
+            validate_native_report(mode, records, types, members)
+            return cast("list[RasterReport] | list[LayoutReport]", records)
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
             raise ValueError(
                 "Native checks did not complete. Verify the macOS Swift toolchain and input files."
@@ -277,8 +364,10 @@ def check_layout(source: Path, members: list[str]) -> dict:
     for item in checks:
         if item.get("incomplete"):
             continue
-        item["overflow"] = item["content_width"] > item["viewport_width"] + 1 or item["viewport_escapes"]
-        item["missing_images"] = sum(not img["loaded"] for img in item["images"])
+        item["overflow"] = item.get("content_width", 0) > item.get("viewport_width", 0) + 1 or item.get(
+            "viewport_escapes", False
+        )
+        item["missing_images"] = sum(not img["loaded"] for img in item.get("images", []))
     status = (
         "incomplete"
         if skipped or len(checks) != 2 * len(chosen) or any(row.get("incomplete") for row in checks)
@@ -288,7 +377,7 @@ def check_layout(source: Path, members: list[str]) -> dict:
         image_issues
         or unavailable
         or blocked
-        or any((row["overflow"] and row["member"] != cover) or row["missing_images"] for row in checks)
+        or any((row.get("overflow") and row["member"] != cover) or row.get("missing_images") for row in checks)
     ):
         status = "review"
     return {

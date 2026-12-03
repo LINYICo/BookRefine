@@ -84,6 +84,11 @@ _BLOCK_TAGS = frozenset(
 _PREFORMATTED_TAGS = frozenset({"pre", "code", "textarea"})
 
 
+class ArchiveFingerprint(NamedTuple):
+    digest: str
+    members: dict[str, str]
+
+
 class Diagnostics(NamedTuple):
     version: str
     has_errors: bool
@@ -434,6 +439,13 @@ def replace_members(
     source: Path, output: Path, replacements: dict[str, bytes], *, additions: dict[str, bytes] | None = None
 ) -> dict:
     """Write a new EPUB only when a requested member changes, and verify all member digests."""
+    report, _ = _replace_members(source, output, replacements, additions=additions)
+    return report
+
+
+def _replace_members(
+    source: Path, output: Path, replacements: dict[str, bytes], *, additions: dict[str, bytes] | None = None
+) -> tuple[dict, tuple[ArchiveFingerprint, ArchiveFingerprint]]:
     _require(source.is_file(), "Source EPUB must be a regular file")
     _require(output.suffix.lower() == ".epub", "Output must have an .epub extension")
     _ensure_distinct_destination(source, output, "Output")
@@ -500,13 +512,14 @@ def replace_members(
             _require(sha256_file(source) == source_digest, "Source EPUB changed during editing")
             os.link(staged, output)
 
-    return {
+    report = {
         "source_sha256": source_digest,
         "output_sha256": output_digest,
         "changed": {name: {"before": before[name], "after": changed[name]} for name in sorted(changed)},
         "unchanged_entries": len(before) - len(changed),
         **({"added": added} if added else {}),
     }
+    return report, (ArchiveFingerprint(source_digest, before), ArchiveFingerprint(output_digest, after))
 
 
 def compare_epubs(
@@ -519,22 +532,27 @@ def compare_epubs(
     preserve_spine: bool = False,
     preserve_text: bool = False,
     preserve_links: bool = False,
+    _verified: tuple[ArchiveFingerprint, ArchiveFingerprint] | None = None,
 ) -> dict:
     """Compare source and candidate EPUBs for file-member diffs, spine order, and spine XHTML reading-text hashes."""
     _require(source.is_file() and candidate.is_file(), "Source and candidate must be regular files")
     _require(not source.samefile(candidate), "Source and candidate must be different files")
 
     snapshots = []
-    for path in (source, candidate):
+    for index, path in enumerate((source, candidate)):
+        fingerprint = _verified[index] if _verified is not None else None
         with path.open("rb") as stream, ZipFile(stream) as archive:
             names = check_zip(archive, stream)
-            members = archive_hashes(archive)
+            members = fingerprint.members if fingerprint is not None else archive_hashes(archive)
             spines, texts, links, skipped = (
                 _spine_and_docs(archive, names, read_text=preserve_text, read_links=preserve_links)
                 if preserve_spine or preserve_text or preserve_links
                 else ([], {}, {}, [])
             )
-        snapshots.append((sha256_file(path), members, spines, texts, links, skipped))
+        digest = sha256_file(path)
+        if fingerprint is not None:
+            _require(digest == fingerprint.digest, "EPUB changed after member verification")
+        snapshots.append((digest, members, spines, texts, links, skipped))
 
     (
         (src_sha, src_mem, src_spine, src_text, src_links, src_skipped),
@@ -728,7 +746,7 @@ def validate_edit(
     with TemporaryDirectory(prefix=".bookrefine-edit-", dir=output.parent) as folder:
         candidate = Path(folder) / "candidate.epub"
         before = run_epubcheck(source, report_dir / "source.json")
-        result = replace_members(source, candidate, replacements, additions=additions)
+        result, fingerprints = _replace_members(source, candidate, replacements, additions=additions)
         comparison = compare_epubs(
             source,
             candidate,
@@ -738,6 +756,7 @@ def validate_edit(
             preserve_spine=True,
             preserve_text=True,
             preserve_links=True,
+            _verified=fingerprints,
         )
         if comparison["skipped_reading_docs"]:
             raise ValueError("Could not verify all spine documents")
@@ -748,5 +767,7 @@ def validate_edit(
         comparison["residual_diagnostics"] = sum(after.occurrences.values())
         if result["source_sha256"] != digest or sha256_file(source) != digest:
             raise ValueError("Source EPUB changed during editing")
+        if sha256_file(candidate) != result["output_sha256"]:
+            raise ValueError("Candidate EPUB changed after member verification")
         output.hardlink_to(candidate)
     return comparison

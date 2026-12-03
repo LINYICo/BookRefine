@@ -1,7 +1,7 @@
 import json
 import sys
 import tomllib
-from importlib.metadata import version
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 from urllib.request import Request, urlopen
 
@@ -36,24 +36,28 @@ def main() -> int:
     config_path = Path(__file__).resolve().parents[1] / "bookrefine/pyproject.toml"
     config = tomllib.loads(config_path.read_text(encoding="utf-8"))
     requirements = config["project"]["dependencies"] + config["dependency-groups"]["dev"]
+    names = {
+        canonicalize_name(requirement.name)
+        for requirement in map(Requirement, requirements)
+        if requirement.marker is None or requirement.marker.evaluate()
+    }
     failed = False
-    for requirement in map(Requirement, requirements):
-        if requirement.marker is not None and not requirement.marker.evaluate():
-            continue
-        name = canonicalize_name(requirement.name)
-        installed = Version(version(name))
+    for name in sorted(names):
         try:
+            installed = Version(version(name))
             latest = latest_release(name)
+        except PackageNotFoundError:
+            print(f"{name}: not installed. Run uv sync and rerun the audit.", file=sys.stderr)
+            failed = True
+            continue
         except (OSError, ValueError, KeyError) as exc:
             print(f"{name}: could not determine the latest stable PyPI release ({exc}).", file=sys.stderr)
             failed = True
             continue
         print(f"{name}: installed {installed}, latest stable on PyPI {latest}", flush=True)
-        if installed == latest:
-            continue
-
-        failed = True
-        print(f"{name}: update with uv and rerun the audit.", file=sys.stderr)
+        if installed != latest:
+            failed = True
+            print(f"{name}: update with uv and rerun the audit.", file=sys.stderr)
     return int(failed)
 
 

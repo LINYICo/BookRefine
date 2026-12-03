@@ -56,6 +56,7 @@ print(f"py{sys.version_info.major}{sys.version_info.minor}")
 PY
 )
 uv sync --project bookrefine --python "$interpreter" --group dev --upgrade
+uv pip check --python bookrefine/.venv/bin/python
 ruff=bookrefine/.venv/bin/ruff
 "$ruff" check --config bookrefine/pyproject.toml --target-version "$ruff_target" .
 "$ruff" format --check --config bookrefine/pyproject.toml --target-version "$ruff_target" .

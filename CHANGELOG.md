@@ -8,8 +8,14 @@
 - Use native Security for WeChat Reading credentials and simplify metadata and user-selected cover editing.
 - Keep Swift WebKit as the primary layout checker. Require approval for optional Safari MCP diagnostics and reserve Apple Books and VoiceOver acceptance for the user.
 
+### Optimizations
+
+- Reuse verified ZIP member digests during fidelity checks while verifying the full archive identities.
+- Avoid repeated reads of the existing cover and verify dependency consistency with uv.
+
 ### Fixes
 
+- Reject a candidate whose bytes change after member verification.
 - Preserve navigation accessibility labels when a user-approved targeted edit retains existing EPUBCheck diagnostics; reject new diagnostics.
 - Distinguish cover-only pages from chapters containing cover artwork, and wait for fonts before measuring page layout.
 - Read complete bounded credential input and use throwing Foundation file APIs.

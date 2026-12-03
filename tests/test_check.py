@@ -56,7 +56,7 @@ case "$1${2:-}" in
       ln -s /usr/bin/true "bookrefine/.venv/bin/$tool"
     done
     ;;
-  pipfreeze) ;;
+  pipfreeze|pipcheck) ;;
   *) exit 91 ;;
 esac
 """

@@ -84,7 +84,7 @@ sh tests/check.sh
 BOOKREFINE_AUDIT_LATEST=1 sh tests/check.sh "$(git write-tree)"
 ```
 
-Acceptance includes Ruff, ty, Swift type checking, regression tests, and standalone ZIP installation. The optional audit compares direct dependencies with the latest stable PyPI releases. Set `BOOKREFINE_AUDIT_SECURITY=1` to include the uv security audit.
+Acceptance checks environment consistency with uv, then runs Ruff, ty, Swift type checking, regression tests, and standalone ZIP installation. The independent optional audit compares direct dependencies with the latest non-yanked stable PyPI releases. Set `BOOKREFINE_AUDIT_SECURITY=1` to include the uv security audit.
 
 Follow [WRITING.md](WRITING.md). For an authorized release, update both version declarations, move the relevant [Changelog](CHANGELOG.md) entries, and push a `Release vX.Y.Z` commit. The release workflow publishes the tested ZIP.
 

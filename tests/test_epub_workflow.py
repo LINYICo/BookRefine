@@ -10,7 +10,7 @@ from epub_fixtures import make_bilingual_epub3, make_multichapter_epub2, make_va
 
 import epub_safe
 from bookrefine.scripts.epub_migrate import migrate_epub2
-from bookrefine.scripts.epub_review import check_layout, replace_cover, run_native
+from bookrefine.scripts.epub_review import check_layout, replace_cover, run_native, validate_native_report
 from bookrefine.scripts.epub_workflow import main
 
 
@@ -165,7 +165,28 @@ def test_native_report_does_not_use_framework_stdout(tmp_path, monkeypatch):
     def noisy_framework(argv, **options):
         assert options["stdout"] == subprocess.DEVNULL
         assert options["stderr"] == subprocess.DEVNULL
-        Path(argv[6]).write_text('[{"member":"image.png","status":"ok"}]')
+        Path(argv[6]).write_text('[{"member":"image.png","status":"ok","dimensions":[1,2],"frame_count":1}]')
 
     monkeypatch.setattr(subprocess, "run", noisy_framework)
-    assert run_native("raster", tmp_path, {"image.png": "image/png"}) == [{"member": "image.png", "status": "ok"}]
+    assert run_native("raster", tmp_path, {"image.png": "image/png"}) == [
+        {"member": "image.png", "status": "ok", "dimensions": [1, 2], "frame_count": 1}
+    ]
+
+
+@pytest.mark.parametrize(
+    ("mode", "records", "types", "members"),
+    [
+        ("raster", [{"member": "image.png", "status": "ok"}], {"image.png": "image/png"}, ()),
+        ("raster", [{"member": "other.png", "status": "invalid_image"}], {"image.png": "image/png"}, ()),
+        ("layout", [{"member": "page.xhtml", "width": 390, "incomplete": True}], {}, ("page.xhtml",)),
+        (
+            "layout",
+            [{"member": "page.xhtml", "width": width} for width in (390, 900)],
+            {},
+            ("page.xhtml",),
+        ),
+    ],
+)
+def test_native_report_rejects_malformed_measurements(mode, records, types, members):
+    with pytest.raises(ValueError, match="Native|native"):
+        validate_native_report(mode, records, types, members)

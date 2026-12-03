@@ -43,3 +43,9 @@ def test_network_error_fails_audit(configured_audit, monkeypatch, capsys):
     monkeypatch.setattr(check_latest, "urlopen", Mock(side_effect=URLError("offline")))
     assert check_latest.main() == 1
     assert "sample: could not determine the latest stable PyPI release" in capsys.readouterr().err
+
+
+def test_missing_dependency_fails_audit(configured_audit, monkeypatch, capsys):
+    monkeypatch.setattr(check_latest, "version", Mock(side_effect=check_latest.PackageNotFoundError("sample")))
+    assert check_latest.main() == 1
+    assert "sample: not installed" in capsys.readouterr().err
