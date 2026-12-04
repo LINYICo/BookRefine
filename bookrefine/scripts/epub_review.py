@@ -1,4 +1,5 @@
 from pathlib import Path
+from shutil import copyfileobj
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
@@ -48,12 +49,18 @@ def stage_members(
         target = root / member
         target.parent.mkdir(parents=True, exist_ok=True)
         with archive.open(info) as incoming, target.open("xb") as staged:
-            while data := incoming.read(epub_safe.CHUNK_SIZE):
-                staged.write(data)
+            copyfileobj(incoming, staged, length=epub_safe.CHUNK_SIZE)
         total += info.file_size
     for member in skipped:
         types.pop(member)
     return skipped
+
+
+def _preview_document(archive: ZipFile, member: str) -> etree._Element | None:
+    try:
+        return epub_safe.parse_xml(epub_safe.read_xml_member(archive, member)).getroot()
+    except (ValueError, etree.XMLSyntaxError):
+        return None
 
 
 def identify_cover(
@@ -68,8 +75,7 @@ def identify_cover(
     if not cover_image:
         return None
     candidates: list[str] = []
-    if nav:
-        doc = epub_safe.parse_xml(epub_safe.read_xml_member(archive, nav))
+    if nav and (doc := _preview_document(archive, nav)) is not None:
         for landmark in doc.iter(tag(XHTML, "nav")):
             if "landmarks" not in landmark.get(tag(EPUB, "type"), "").split():
                 continue
@@ -88,9 +94,9 @@ def identify_cover(
     for member in dict.fromkeys(candidates):
         if member not in docs:
             continue
-        doc = epub_safe.parse_xml(epub_safe.read_xml_member(archive, member))
-        body = required(doc.getroot(), tag(XHTML, "body"))
-        if any(text.strip() for text in body.itertext()):
+        doc = _preview_document(archive, member)
+        body = doc.find(tag(XHTML, "body")) if doc is not None else None
+        if body is None or any(text.strip() for text in body.itertext()):
             continue
         images = [local_reference(member, href) for node in body.iter() if (href := image_reference(node))]
         if images == [(cover_image, "")]:
@@ -198,11 +204,10 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         for member in chosen:
             if member in fixed or member not in files:
                 continue
-            if archive.getinfo(member).file_size > MAX_RESOURCE_BYTES:
-                continue
-            try:
-                document = epub_safe.parse_xml(epub_safe.read_xml_member(archive, member))
-            except (ValueError, etree.XMLSyntaxError):
+            document = _preview_document(archive, member)
+            if document is None or document.tag != tag(XHTML, "html") or document.find(tag(XHTML, "body")) is None:
+                unavailable.append(member)
+                files.pop(member)
                 continue
             for node in document.iter():
                 if href := image_reference(node):

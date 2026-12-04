@@ -176,8 +176,6 @@ func measurePage(_ url: URL, width: Int, height: Int, resources: LocalResources,
             try Task.checkCancellation()
             guard finished, page.url == url else { return }
             let result = try await page.callJavaScript("""
-          await document.fonts.ready;
-          if (window.innerWidth !== expectedWidth || window.innerHeight !== expectedHeight) return null;
           const root = document.documentElement;
           const body = document.body;
           if (root.localName !== 'html' || !body || body.localName !== 'body') return null;

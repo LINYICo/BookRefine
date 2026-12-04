@@ -134,7 +134,10 @@ def run_epubcheck(book: Path, report: Path, executable: str, *, max_output: int,
         )
         failed = bool(groups["FATAL"] or groups["ERROR"])
         _require(status == int(failed), "Unexpected EPUBCheck exit status")
-        _require(file_identity(book_resolved.stat()) == initial, "EPUB changed during EPUBCheck")
+        _require(
+            book.resolve() == book_resolved and file_identity(book.stat()) == initial,
+            "EPUB changed during EPUBCheck",
+        )
         os.link(fresh, report)
     return Diagnostics(version, failed, counts)
 

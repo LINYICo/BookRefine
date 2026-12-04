@@ -31,6 +31,7 @@
 
 ### Fixes
 
+- Skip malformed selected XHTML during preview and verify EPUBCheck input aliases before publishing reports.
 - Reject invalid OPF roots, fragmented spine resources, stale reused-report paths, and changes to source identity during archive construction.
 
 - Reject EPUBCheck reports when input identity or timestamps change during validation, and isolate acceptance subprocesses from injected credentials.

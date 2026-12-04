@@ -8,8 +8,8 @@ from zipfile import ZipFile
 import pytest
 
 from bookrefine.scripts import epub_review, epub_safe
-from bookrefine.scripts.epub_migrate import migrate_epub2
 from bookrefine.scripts.epub_edit import replace_cover
+from bookrefine.scripts.epub_migrate import migrate_epub2
 from bookrefine.scripts.epub_native import run_native, validate_native_report
 from bookrefine.scripts.epub_review import check_layout
 from bookrefine.scripts.epub_workflow import main
@@ -158,7 +158,8 @@ def test_webkit_measures_scroll_and_missing_svg_and_blocks_requests_and_scripts(
                 '<div style="overflow-x:auto"><img alt="Pan" style="width:700px" src="cover.asset"/></div>'
                 '<img id="figure-check" alt="Wide" style="width:450px" src="figure.png"/>'
                 '<script>document.getElementById("figure-check").style.width = "2000px";</script>'
-                '<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25"><image width="25" height="25" href="missing.png"/></svg>'
+                '<svg xmlns="http://www.w3.org/2000/svg" width="25" height="25">'
+                '<image width="25" height="25" href="missing.png"/></svg>'
                 f'<img alt="External" src="http://127.0.0.1:{port}/never.png"/>'
             )
             amend_book(
@@ -358,3 +359,22 @@ def test_unchanged_cover_skips_native_decode(tmp_path, monkeypatch):
     monkeypatch.setattr(epub_edit, "run_native", lambda *_: pytest.fail("Unexpected native decoding"))
     assert replace_cover(source, output, tmp_path / "reports", image) == {"action": "keep"}
     assert not output.exists()
+
+
+def test_malformed_preview_chapter_is_not_staged(tmp_path, monkeypatch):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    member = "OPS/ch1.xhtml"
+    epub_safe.replace_members(source, candidate, {member: b"<html>"})
+
+    def fake_native(mode, stage, types, *members):
+        assert mode == "raster"
+        assert member not in types
+        assert not (stage / member).exists()
+        return []
+
+    monkeypatch.setattr(epub_review, "run_native", fake_native)
+    result = check_layout(candidate, [member])
+    assert result["status"] == "incomplete"
+    assert member in result["unavailable_members"]
+    assert result["checks"] == []
