@@ -6,6 +6,7 @@ from uuid import uuid4
 import pytest
 
 from bookrefine.scripts import native
+from bookrefine.scripts.process_support import process_environment
 
 
 @pytest.mark.skipif(os.environ.get("BOOKREFINE_TEST_KEYCHAIN") != "1", reason="Requires an unlocked local Keychain")
@@ -18,7 +19,7 @@ def test_keychain_credential_lifecycle_on_macos(tmp_path, monkeypatch):
     assert code.count('"BookRefine.WeRead"') == 1
     source.write_text(code.replace('"BookRefine.WeRead"', f'"{service}"'), encoding="utf-8")
     helper = native.native_binary(source)
-    env = native.native_environment()
+    env = process_environment()
     initial = b"wrk-local-keychain-test"
     updated = b"wrk-local-keychain-test-updated"
 

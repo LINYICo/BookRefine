@@ -1,4 +1,3 @@
-import os
 import posixpath
 from collections import Counter
 from copy import deepcopy
@@ -9,7 +8,6 @@ from lxml import etree
 
 from . import epub_safe
 from .epub_package import PackageIndex
-from .epub_paths import file_identity
 from .epub_safe import (
     DC,
     EPUB,
@@ -204,10 +202,7 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
         TemporaryDirectory(prefix=".bookrefine-migration-", dir=output.parent) as folder,
         epub_safe.checked_package(source, editing=True) as book,
     ):
-        source, archive, package, root, source_digest = book
-        stream = archive.fp
-        assert stream is not None
-        initial = file_identity(os.fstat(stream.fileno()))
+        source, archive, package, root, source_digest, initial = book
         root = deepcopy(root)
         assert source_digest is not None
         names = set(archive.namelist())

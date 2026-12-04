@@ -24,7 +24,7 @@ from lxml import etree
 
 from .epub_package import OPF as OPF
 from .epub_package import PackageIndex
-from .epub_paths import _ensure_distinct_destination, _require, check_portable_paths, file_identity
+from .epub_paths import FileIdentity, _ensure_distinct_destination, _require, check_portable_paths, file_identity
 from .epub_text import _hash_reading_links, _hash_reading_text
 from .epubcheck import Diagnostics
 from .epubcheck import assert_no_new_diagnostics as assert_no_new_diagnostics
@@ -138,7 +138,7 @@ def sha256_file(path: Path) -> str:
         return file_digest(handle, "sha256").hexdigest()
 
 
-def verify_file(path: Path, digest: str, message: str, *, identity: tuple[int, int, int, int, int] | None = None) -> None:
+def verify_file(path: Path, digest: str, message: str, *, identity: FileIdentity | None = None) -> None:
     """Verify bytes and identity together; reject replacement or mutation during hashing."""
     with path.open("rb") as stream:
         initial = file_identity(os.fstat(stream.fileno()))
@@ -165,6 +165,7 @@ def _bounded_zip(stream) -> ZipFile:
     if directory_end >= 20:
         stream.seek(directory_end - 20)
         locator = stream.read(20)
+        _require(len(locator) == 20, "Truncated ZIP end record")
         if locator[:4] == b"PK\x06\x07":
             _, locator_disk, zip64_offset, disks = struct.unpack("<4sIQI", locator)
             _require(locator_disk == 0 and disks == 1, "Multi-disk ZIP archives are unsupported")
@@ -172,6 +173,7 @@ def _bounded_zip(stream) -> ZipFile:
             _require(directory_end >= 0 and zip64_offset == directory_end, "Invalid ZIP64 end record")
             stream.seek(directory_end)
             record = stream.read(56)
+            _require(len(record) == 56, "Truncated ZIP64 end record")
             signature, length, _, _, disk, directory_disk, disk_count, count, size, offset = struct.unpack(
                 "<4sQ2H2I4Q", record
             )
@@ -317,26 +319,28 @@ class CheckedPackage(NamedTuple):
     member: str
     root: etree._Element
     digest: str | None
+    identity: FileIdentity
 
 
 @contextmanager
 def checked_package(source: Path | CheckedPackage, *, editing: bool = False) -> Generator[CheckedPackage]:
     if isinstance(source, CheckedPackage):
         _require(not editing or source.digest is not None, "Editing requires a verified source digest")
+        _require(file_identity(source.source.stat()) == source.identity, "Source EPUB changed after package inspection")
         yield source
         return
-    initial = source.stat()
+    initial = file_identity(source.stat())
     with checked_epub(source) as archive:
         stream = archive.fp
         assert stream is not None
-        _require(file_identity(initial) == file_identity(os.fstat(stream.fileno())), "Source EPUB changed while opening")
+        _require(initial == file_identity(os.fstat(stream.fileno())), "Source EPUB changed while opening")
         member, root = single_package(archive)
         digest = None
         if editing or root.get("version") == "2.0":
             stream.seek(0)
             digest = file_digest(cast("BufferedReader", stream), "sha256").hexdigest()
-        _require(file_identity(initial) == file_identity(source.stat()), "Source EPUB changed while reading its package")
-        yield CheckedPackage(source, archive, member, root, digest)
+        _require(initial == file_identity(source.stat()), "Source EPUB changed while reading its package")
+        yield CheckedPackage(source, archive, member, root, digest, initial)
 
 
 def local_reference(base: str, href: str) -> tuple[str, str] | None:
@@ -746,7 +750,7 @@ def validate_edit(
     preserve_spine: bool = True,
     preserve_text: bool = True,
     preserve_links: bool = True,
-    _source_identity: tuple[int, int, int, int, int] | None = None,
+    _source_identity: FileIdentity | None = None,
 ) -> dict:
     """Validate exact member changes; relax fidelity only for explicitly authorized structural edits."""
     if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
@@ -785,9 +789,13 @@ def validate_edit(
         if comparison.get("skipped_reading_docs"):
             raise ValueError("Could not verify all spine documents")
         _require(file_identity(source.stat()) == initial, "Source EPUB changed during editing")
-        _require(file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification")
+        _require(
+            file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification"
+        )
         before = _source_diagnostics(source, report_dir, digest)
-        _require(file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification")
+        _require(
+            file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification"
+        )
         candidate_report = report_dir / f"{phase}.json"
         after = run_epubcheck(candidate, candidate_report)
         assert_no_new_diagnostics(before, after)
@@ -817,7 +825,9 @@ def validate_edit(
             else None
         )
         _require(file_identity(source.stat()) == initial, "Source EPUB changed during editing")
-        _require(file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification")
+        _require(
+            file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification"
+        )
         output.hardlink_to(candidate)
         if session is not None and verified is not None:
             session[output.resolve()] = verified

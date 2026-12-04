@@ -811,3 +811,15 @@ def test_staged_replacements_preserve_exact_bytes(tmp_path, alteration):
         epub_safe._replace_members(source, output, {member: staged})
         with ZipFile(output) as archive:
             assert archive.read(member) == data
+
+
+def test_checked_package_rejects_stale_snapshot(tmp_path):
+    source = tmp_path / "source.epub"
+    make_bilingual_epub3(source)
+    with epub_safe.checked_package(source, editing=True) as book:
+        replacement = tmp_path / "replacement.epub"
+        replacement.write_bytes(source.read_bytes())
+        replacement.replace(source)
+        with pytest.raises(ValueError, match="changed after package inspection"):
+            with epub_safe.checked_package(book, editing=True):
+                pytest.fail("Unexpected reuse of stale package")

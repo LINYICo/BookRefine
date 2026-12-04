@@ -23,7 +23,10 @@ def _ensure_distinct_destination(source: Path, destination: Path, label: str) ->
         )
 
 
-def file_identity(info: os.stat_result) -> tuple[int, int, int, int, int]:
+type FileIdentity = tuple[int, int, int, int, int]
+
+
+def file_identity(info: os.stat_result) -> FileIdentity:
     """Compare file identity and change timestamps without reading its contents."""
     return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
 
@@ -39,6 +42,7 @@ class _PathNode:
 
 def check_portable_paths(names: set[str]) -> None:
     """Reject case, normalization, and file/directory conflicts in one prefix pass."""
+
     @lru_cache(maxsize=4096)
     def normalized(part: str) -> str:
         return normalize("NFD", normalize("NFD", part).casefold())

@@ -40,6 +40,7 @@
 
 ### Fixes
 
+- Preserve the original inspected file identity across shared package consumers and repair the optional Keychain test's environment helper reference.
 - Bound ZIP and ZIP64 central directory size and actual entry count before allocating member indexes.
 - Reject ambiguous package sections and report decompression failures through the CLI error contract.
 - Verify benchmark source identity and temporary migrated preview baselines through completion.

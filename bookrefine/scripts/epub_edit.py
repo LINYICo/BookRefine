@@ -1,6 +1,5 @@
 """Metadata and cover edits using the shared EPUB validation workflow."""
 
-import os
 from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
@@ -27,13 +26,10 @@ def _edit_package(
     allow_existing_diagnostics: bool,
 ) -> dict:
     with epub_safe.checked_package(source, editing=True) as book:
-        source, _, package, root, digest = book
+        source, _, package, root, digest, initial = book
         assert digest is not None
         if root.get("version") != "3.0":
             raise ValueError("Migrate to EPUB 3 before editing")
-        stream = book.archive.fp
-        assert stream is not None
-        initial = file_identity(os.fstat(stream.fileno()))
         root = deepcopy(root)
         metadata = required(root, tag(OPF, "metadata"))
         replacements = change(book, root, metadata)

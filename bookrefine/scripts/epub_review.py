@@ -1,4 +1,3 @@
-import os
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
@@ -108,10 +107,7 @@ def identify_cover(
 
 def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
     with epub_safe.checked_package(source) as book, TemporaryDirectory(prefix="bookrefine-layout-") as folder:
-        path, archive, package, root, _ = book
-        stream = archive.fp
-        assert stream is not None
-        initial = file_identity(os.fstat(stream.fileno()))
+        path, archive, package, root, _, initial = book
         if file_identity(path.stat()) != initial:
             raise ValueError("Source EPUB changed before layout checks")
         if root.get("version") != "3.0":
@@ -168,7 +164,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
             idref = ref.get("idref", "")
             member = docs.get(idref)
             if ref.get("linear", "yes") == "yes":
-                if member not in known:
+                if member is None or member not in known:
                     unsupported_spine.append(idref)
                 if member is not None and member != cover:
                     ordered.append(member)
