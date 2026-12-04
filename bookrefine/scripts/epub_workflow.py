@@ -53,6 +53,7 @@ def edit_book(
 
 
 def layout_book(source: Path, members: list[str]) -> dict:
+    initial = file_identity(source.stat())
     with checked_package(source) as book:
         version = book.root.get("version")
         if version == "3.0":
@@ -61,10 +62,15 @@ def layout_book(source: Path, members: list[str]) -> dict:
             raise ValueError("Unsupported EPUB version")
         with TemporaryDirectory(prefix="bookrefine-layout-migration-") as folder:
             baseline = Path(folder) / "baseline.epub"
-            migrate_epub2(book, baseline, Path(folder) / "reports")
+            migration = migrate_epub2(book, baseline, Path(folder) / "reports")
+            baseline_identity = file_identity(baseline.stat())
             result = check_layout(baseline, members)
             assert book.digest is not None
-            verify_file(source, book.digest, "Source EPUB changed during layout checks")
+            verify_file(source, book.digest, "Source EPUB changed during layout checks", identity=initial)
+            verify_file(
+                baseline, migration["candidate_sha256"], "Preview baseline changed during layout checks",
+                identity=baseline_identity,
+            )
             return {**result, "migrated_for_preview": True}
 
 

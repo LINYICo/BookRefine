@@ -6,7 +6,8 @@ import subprocess
 import warnings
 from pathlib import Path
 
-from ..native import native_binary, native_environment
+from ..native import native_binary
+from ..process_support import process_environment
 
 
 class WeReadError(Exception):
@@ -32,7 +33,7 @@ def _credential(action: str, value: str | None = None) -> str | None:
             input=value.encode() if value is not None else b"",
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
-            env=native_environment(),
+            env=process_environment(),
             timeout=600 if action == "prompt" else 60,
             check=False,
         )
@@ -58,11 +59,11 @@ def read_key() -> str:
     return checked_key(value)
 
 
-def save_key(value: str):
+def save_key(value: str) -> None:
     _credential("set", checked_key(value))
 
 
-def configure_key(*, terminal: bool = False):
+def configure_key(*, terminal: bool = False) -> None:
     value = os.environ.get("WEREAD_API_KEY")
     if value is None:
         if not terminal:
@@ -77,5 +78,5 @@ def configure_key(*, terminal: bool = False):
     save_key(value)
 
 
-def clear_key():
+def clear_key() -> None:
     _credential("clear")

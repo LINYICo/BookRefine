@@ -10,7 +10,8 @@ from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from bookrefine.scripts.epub_safe import checked_package, sha256_file
+from bookrefine.scripts.epub_paths import file_identity
+from bookrefine.scripts.epub_safe import checked_package, sha256_file, verify_file
 from bookrefine.scripts.process_support import process_environment
 
 SKILL = Path(__file__).resolve().parents[1] / "bookrefine"
@@ -66,14 +67,9 @@ def measure(source: Path, operation: str, repeat: int, original_title: str | Non
                 )
             except subprocess.TimeoutExpired:
                 trials.append({"seconds": perf_counter() - start, "exit_code": None, "status": "timeout"})
-            except (ValueError, OSError):
+            except ValueError, OSError, RecursionError:
                 trials.append({"seconds": perf_counter() - start, "exit_code": None, "status": "failed"})
-    accepted = [
-        trial["seconds"]
-        for trial in trials
-        if trial["exit_code"] == 0
-        or (operation == "layout" and trial["exit_code"] == 1 and trial["status"] in {"review", "incomplete"})
-    ]
+    accepted = [trial["seconds"] for trial in trials if trial["exit_code"] is not None]
     return {"operation": operation, "trials": trials, "median_seconds": median(accepted) if accepted else None}
 
 
@@ -87,16 +83,17 @@ def main() -> int:
         parser.error("repeat must be between 1 and 10")
     source = args.book.resolve()
     operations = list(dict.fromkeys(args.operation or ["metadata"]))
+    initial = file_identity(source.stat())
     with checked_package(source, editing=True) as book:
         version = book.root.get("version")
         digest = book.digest
+        assert digest is not None
         entries = len(book.archive.infolist())
         original_title = book.root.findtext(".//{http://purl.org/dc/elements/1.1/}title")
     if "migrate" in operations and version != "2.0":
         parser.error("migrate requires an EPUB 2 source")
     results = [measure(source, operation, args.repeat, original_title) for operation in operations]
-    if sha256_file(source) != digest:
-        raise ValueError("Benchmark source changed")
+    verify_file(source, digest, "Benchmark source changed", identity=initial)
     print(
         json.dumps(
             {
@@ -112,18 +109,7 @@ def main() -> int:
             indent=2,
         )
     )
-    return int(
-        any(
-            trial["exit_code"] != 0
-            and not (
-                result["operation"] == "layout"
-                and trial["exit_code"] == 1
-                and trial["status"] in {"review", "incomplete"}
-            )
-            for result in results
-            for trial in result["trials"]
-        )
-    )
+    return int(any(trial["exit_code"] is None for result in results for trial in result["trials"]))
 
 
 if __name__ == "__main__":

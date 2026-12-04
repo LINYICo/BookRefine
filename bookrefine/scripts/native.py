@@ -12,7 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 
-from .process_support import process_environment as native_environment
+from .process_support import process_environment
 
 CACHE = Path(__file__).resolve().parents[1] / ".native"
 XCRUN = "/usr/bin/xcrun"
@@ -20,7 +20,7 @@ XCRUN = "/usr/bin/xcrun"
 
 @cache
 def _toolchain(developer_dir: str, toolchains: str) -> tuple[str, tuple[str, ...], bytes]:
-    env = native_environment()
+    env = process_environment()
     if developer_dir:
         env["DEVELOPER_DIR"] = developer_dir
     if toolchains:
@@ -99,7 +99,7 @@ def native_binary(source: Path) -> Path:
         snapshot.write_bytes(code)
         result = subprocess.run(
             [compiler, *flags, str(snapshot), "-o", str(staged)],
-            env=native_environment(),
+            env=process_environment(),
             stdout=subprocess.DEVNULL,
             stderr=diagnostics,
             check=False,

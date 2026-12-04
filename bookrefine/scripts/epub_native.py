@@ -4,9 +4,10 @@ import json
 import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Literal, NotRequired, TypedDict, cast, overload
+from typing import Literal, NotRequired, TypedDict, TypeGuard, cast, overload
 
-from .native import native_binary, native_environment
+from .native import native_binary
+from .process_support import process_environment
 
 PREVIEW_PROTOCOL_VERSION = 1
 VIEWPORT_WIDTHS = (390, 900)
@@ -42,7 +43,7 @@ class LayoutReport(TypedDict):
     missing_images: NotRequired[int]
 
 
-def valid_size(value: object) -> bool:
+def valid_size(value: object) -> TypeGuard[int]:
     return type(value) is int and value >= 0
 
 
@@ -120,7 +121,8 @@ def run_native(
 ) -> list[RasterReport] | list[LayoutReport]:
     if mode not in ("layout", "raster"):
         raise ValueError("Invalid native preview mode")
-    if len(set(members)) != len(members) or not set(members) <= types.keys():
+    selected = set(members)
+    if len(selected) != len(members) or not selected <= types.keys():
         raise ValueError("Native preview members must be distinct declared resources")
     if not types or (mode == "layout" and not members):
         return []
@@ -130,7 +132,9 @@ def run_native(
     with TemporaryDirectory(prefix="bookrefine-native-") as folder:
         manifest = Path(folder) / "request.json"
         report = Path(folder) / "result.json"
-        request = {"version": PREVIEW_PROTOCOL_VERSION, "mode": mode, "types": types, "members": members}
+        request: dict[str, object] = {
+            "version": PREVIEW_PROTOCOL_VERSION, "mode": mode, "types": types, "members": members
+        }
         if mode == "layout":
             request["viewport"] = {"widths": VIEWPORT_WIDTHS, "height": VIEWPORT_HEIGHT}
         manifest.write_text(json.dumps(request), encoding="utf-8")
@@ -140,7 +144,7 @@ def run_native(
                 check=True,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                env=native_environment(),
+                env=process_environment(),
                 timeout=240,
             )
             with report.open("rb") as result:
