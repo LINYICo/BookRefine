@@ -1,6 +1,7 @@
 import posixpath
 from collections import Counter
 from copy import deepcopy
+from itertools import count
 from pathlib import Path
 
 from lxml import etree
@@ -29,6 +30,16 @@ from .epub_safe import (
 MAX_MIGRATION_XML_BYTES = 256 * 1024**2
 
 
+def _unused_name(stem: str, used: set[str], suffix: str = "") -> str:
+    if stem + suffix not in used:
+        return stem + suffix
+    for index in count(1):
+        candidate = f"{stem}-{index}{suffix}"
+        if candidate not in used:
+            return candidate
+    raise AssertionError("Unreachable name allocation")
+
+
 def migrate_metadata(root: etree._Element, metadata: etree._Element) -> None:
     used_ids = {element.get("id") for element in root.iter() if element.get("id")}
     for index, element in enumerate(list(metadata), 1):
@@ -52,9 +63,7 @@ def migrate_metadata(root: etree._Element, metadata: etree._Element) -> None:
                 raise ValueError(f"Review legacy metadata attribute {legacy} on {local}")
             element_id = element.get("id")
             if not element_id:
-                element_id = f"bookrefine-metadata-{index}"
-                while element_id in used_ids:
-                    element_id += "-ref"
+                element_id = _unused_name(f"bookrefine-metadata-{index}", used_ids)
                 element.set("id", element_id)
                 used_ids.add(element_id)
             ref = etree.SubElement(metadata, tag(OPF, "meta"), property=prop, refines=f"#{element_id}")
@@ -133,7 +142,9 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
                 raise ValueError("Missing NCX page label")
             target = checked_target(ncx_path, required(page, tag(NCX, "content")).get("src", ""))
             add_link(listing, target, label)
-    for point in (*pages, *ncx.iter(tag(NCX, "navTarget"))):
+            if page.get("playOrder") is not None:
+                page.set("playOrder", str(order.setdefault(target, len(order) + 1)))
+    for point in ncx.iter(tag(NCX, "navTarget")):
         target = checked_target(ncx_path, required(point, tag(NCX, "content")).get("src", ""))
         if point.get("playOrder") is not None:
             point.set("playOrder", str(order.setdefault(target, len(order) + 1)))
@@ -143,6 +154,45 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
             checked_target(nav_path, relative_target(nav_path, target))
             add_link(listing, target, label, role)
     return serialize(root, html=True), labels, fragments
+
+
+def _migrate_document(
+    raw: bytes,
+    member: str,
+    item: etree._Element,
+    needed: set[str],
+    label: str,
+    title: str,
+    is_cover: bool,
+) -> bytes:
+    doc = epub_safe.parse_legacy_xhtml(raw).getroot()
+    if doc.tag != tag(XHTML, "html") or any(isinstance(node, etree._Entity) for node in doc.iter()):
+        raise ValueError(f"Review unsupported XHTML markup or entity: {member}")
+    if needed:
+        counts = Counter(value for element in doc.iter() if (value := element.get("id")) in needed)
+        for fragment in needed:
+            if counts[fragment] != 1:
+                raise ValueError(f"Missing or ambiguous navigation fragment: {member}#{fragment}")
+    for element in doc.xpath("//*[@id='']"):
+        del element.attrib["id"]
+    properties = set(item.get("properties", "").split())
+    for prop, namespace in (("svg", SVG), ("mathml", MATHML)):
+        if next(doc.iter(tag(namespace, prop if prop == "svg" else "math")), None) is not None:
+            properties.add(prop)
+    if properties:
+        item.set("properties", " ".join(sorted(properties)))
+    if is_cover:
+        for img in doc.iter(tag(XHTML, "img")):
+            if img.get("alt") is None:
+                img.set("alt", title)
+
+    head = required(doc, tag(XHTML, "head"))
+    heading = head.find(tag(XHTML, "title"))
+    if heading is None:
+        heading = etree.SubElement(head, tag(XHTML, "title"))
+    if not "".join(heading.itertext()).strip():
+        heading.text = label
+    return serialize(doc, html=True)
 
 
 def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path) -> dict:
@@ -170,29 +220,26 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
         index = PackageIndex(root)
         manifest = index.manifest
         spine = index.spine
-        by_id = {item.identifier: item.element for item in index.items}
-        if not spine.get("toc") or spine.get("toc") not in by_id:
+        ncx_item = index.by_id.get(spine.get("toc", ""))
+        if ncx_item is None or ncx_item.media_type != "application/x-dtbncx+xml":
             raise ValueError("Missing or ambiguous NCX manifest item")
-        ncx_item = by_id[spine.get("toc")]
-        ncx_path, _ = local_target(package, ncx_item.get("href", ""))
+        ncx_path, fragment = local_target(package, ncx_item.href)
+        if fragment:
+            raise ValueError("NCX manifest reference must identify a whole document")
         ncx_bytes = epub_safe.read_xml_member(archive, ncx_path)
         ncx = epub_safe.parse_xml(ncx_bytes).getroot()
         original_ncx = serialize(ncx)
-        nav_path = posixpath.join(posixpath.dirname(package), "bookrefine-nav.xhtml")
-        while nav_path in names:
-            nav_path = nav_path.removesuffix(".xhtml") + "-new.xhtml"
-        nav_id = "bookrefine-nav"
-        used_ids = {element.get("id") for element in root.iter()}
-        while nav_id in used_ids:
-            nav_id += "-new"
+        nav_path = _unused_name(posixpath.join(posixpath.dirname(package), "bookrefine-nav"), names, ".xhtml")
+        used_ids = {value for element in root.iter() if (value := element.get("id"))}
+        nav_id = _unused_name("bookrefine-nav", used_ids)
         cover_meta = metadata.findall(f"{tag(OPF, 'meta')}[@name='cover']")
         if len(cover_meta) > 1:
             raise ValueError("Multiple EPUB 2 cover declarations require review")
         if cover_meta:
-            cover_item = by_id.get(cover_meta[0].get("content"))
-            if cover_item is None:
+            cover_item = index.by_id.get(cover_meta[0].get("content", ""))
+            if cover_item is None or not cover_item.media_type.startswith("image/"):
                 raise ValueError("Missing embedded cover image")
-            cover_item.set("properties", "cover-image")
+            cover_item.element.set("properties", " ".join(sorted(cover_item.properties | {"cover-image"})))
         guide = []
         cover_page = None
         legacy_guide = root.find(tag(OPF, "guide"))
@@ -210,54 +257,31 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
                 raise ValueError("Review legacy tours before migrating this book")
             root.remove(tours)
 
-        documents = {
-            local_target(package, item.href)[0]: item.element
-            for item in index.items
-            if item.media_type == "application/xhtml+xml"
-        }
-        if len(documents) != sum(item.media_type == "application/xhtml+xml" for item in index.items):
-            raise ValueError("Duplicate XHTML manifest resource requires review")
+        documents = {}
+        for item in index.items:
+            if item.media_type != "application/xhtml+xml":
+                continue
+            member, fragment = local_target(package, item.href)
+            if fragment or member in documents:
+                raise ValueError("Duplicate or fragmented XHTML manifest resource requires review")
+            documents[member] = item.element
         nav, labels, fragments = navigation(ncx, ncx_path, nav_path, documents, uid, language, guide)
         input_bytes = 0
         output_bytes = 0
         for member, item in documents.items():
-            raw = epub_safe.read_xml_member(archive, member)
-            input_bytes += len(raw)
+            input_bytes += archive.getinfo(member).file_size
             if input_bytes > MAX_MIGRATION_XML_BYTES:
                 raise ValueError("Migration XHTML input exceeds the cumulative size limit")
-            doc = epub_safe.parse_legacy_xhtml(raw).getroot()
-            if doc.tag != tag(XHTML, "html") or any(isinstance(node, etree._Entity) for node in doc.iter()):
-                raise ValueError(f"Review unsupported XHTML markup or entity: {member}")
-            if needed := fragments.get(member):
-                counts = Counter(element.get("id") for element in doc.iter() if element.get("id") in needed)
-                for fragment in needed:
-                    if counts[fragment] != 1:
-                        raise ValueError(f"Missing or ambiguous navigation fragment: {member}#{fragment}")
-            for element in doc.xpath("//*[@id='']"):
-                del element.attrib["id"]
-            properties = set(item.get("properties", "").split())
-            for prop, namespace in (("svg", SVG), ("mathml", MATHML)):
-                if next(doc.iter(tag(namespace, prop if prop == "svg" else "math")), None) is not None:
-                    properties.add(prop)
-            if properties:
-                item.set("properties", " ".join(sorted(properties)))
-            if member == cover_page:
-                for img in doc.iter(tag(XHTML, "img")):
-                    if img.get("alt") is None:
-                        img.set("alt", title)
-
-            head = required(doc, tag(XHTML, "head"))
-            heading = head.find(tag(XHTML, "title"))
-            if heading is None:
-                heading = etree.SubElement(head, tag(XHTML, "title"))
-            if not "".join(heading.itertext()).strip():
-                heading.text = labels.get(member, title)
-            data = serialize(doc, html=True)
+            raw = epub_safe.read_xml_member(archive, member)
+            data = _migrate_document(
+                raw, member, item, fragments.get(member, set()), labels.get(member, title), title, member == cover_page
+            )
             output_bytes += len(data)
             if output_bytes > MAX_MIGRATION_XML_BYTES:
                 raise ValueError("Migration XHTML output exceeds the cumulative size limit")
             if data != raw:
                 replacements[member] = data
+            del raw, data
         migrate_metadata(root, metadata)
         root.set("version", "3.0")
         etree.SubElement(

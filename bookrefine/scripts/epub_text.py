@@ -12,7 +12,11 @@ from .epub_paths import _require
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 _LINK_ATTRIBUTES = frozenset(
     {
-        "id", "href", "src", "srcset", "poster",
+        "id",
+        "href",
+        "src",
+        "srcset",
+        "poster",
         "{http://www.w3.org/1999/xlink}href",
         "{http://www.w3.org/XML/1998/namespace}id",
         "{http://www.w3.org/XML/1998/namespace}base",

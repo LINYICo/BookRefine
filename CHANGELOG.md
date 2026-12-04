@@ -15,6 +15,7 @@
 
 ### Optimizations
 
+- Bound generated navigation names, reuse manifest indexes, and release each migrated XHTML tree before parsing the next document.
 - Reuse bounded path-component normalization results and defer addition hashing until archive size checks succeed.
 - Consolidate the single search pagination path and reject oversized search input before JSON serialization.
 - Remove redundant member-hash branches and reuse layout measurement counts.
@@ -34,6 +35,7 @@
 
 ### Fixes
 
+- Reject fragmented NCX and XHTML manifest references and invalid legacy cover media types during migration.
 - Preserve link-base declarations, XML identifiers, and alternate image resource references during link fidelity checks.
 - Reject malformed search result groups even when no further page is available.
 - Reject duplicate manifest resource aliases and invalid XHTML document roots during fidelity checks.

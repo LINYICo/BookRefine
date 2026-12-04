@@ -9,7 +9,7 @@ import pytest
 
 from bookrefine.scripts import epub_review, epub_safe
 from bookrefine.scripts.epub_edit import replace_cover
-from bookrefine.scripts.epub_migrate import migrate_epub2
+from bookrefine.scripts.epub_migrate import _unused_name, migrate_epub2
 from bookrefine.scripts.epub_native import run_native, validate_native_report
 from bookrefine.scripts.epub_review import check_layout
 from bookrefine.scripts.epub_workflow import main
@@ -428,3 +428,20 @@ def test_cover_cannot_reference_package_document(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="whole image"):
         replace_cover(candidate, output, tmp_path / "reports", image)
     assert not output.exists()
+
+
+def test_migration_name_allocation_is_bounded():
+    used = {"bookrefine-nav.xhtml"} | {f"bookrefine-nav-{index}.xhtml" for index in range(1, 1000)}
+    assert _unused_name("bookrefine-nav", used, ".xhtml") == "bookrefine-nav-1000.xhtml"
+    assert _unused_name("bookrefine-nav", set(), ".xhtml") == "bookrefine-nav.xhtml"
+
+
+def test_migration_rejects_fragmented_ncx_reference(tmp_path, monkeypatch):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_multichapter_epub2(source)
+    with ZipFile(source) as archive:
+        opf = archive.read("OEBPS/content.opf").replace(b'href="toc.ncx"', b'href="toc.ncx#fragment"')
+    epub_safe.replace_members(source, candidate, {"OEBPS/content.opf": opf})
+    monkeypatch.setattr(epub_safe, "validate_edit", lambda *_args, **_kwargs: pytest.fail("Unexpected validation"))
+    with pytest.raises(ValueError, match="whole document"):
+        migrate_epub2(candidate, tmp_path / "output.epub", tmp_path / "reports")
