@@ -1,5 +1,6 @@
 """Metadata and cover edits using the shared EPUB validation workflow."""
 
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -12,6 +13,40 @@ from .epub_package import PackageIndex
 from .epub_safe import DC, OPF, CheckedPackage, local_target, required, serialize, set_modified, tag
 
 METADATA_FIELDS = ("title", "creator", "language", "publisher", "description", "date")
+
+
+def _edit_package(
+    source: Path | CheckedPackage,
+    output: Path,
+    report_dir: Path,
+    phase: str,
+    action: str,
+    change: Callable[[CheckedPackage, etree._Element, etree._Element], dict[str, bytes] | None],
+    allow_existing_diagnostics: bool,
+) -> dict:
+    with epub_safe.checked_package(source, editing=True) as book:
+        source, _, package, root, digest = book
+        assert digest is not None
+        if root.get("version") != "3.0":
+            raise ValueError("Migrate to EPUB 3 before editing")
+        root = deepcopy(root)
+        metadata = required(root, tag(OPF, "metadata"))
+        replacements = change(book, root, metadata)
+        if replacements is None:
+            if epub_safe.sha256_file(source) != digest:
+                raise ValueError("Source EPUB changed during editing")
+            return {"action": "keep"}
+        set_modified(metadata)
+        replacements[package] = serialize(root)
+    result = epub_safe.validate_edit(
+        source, output, report_dir, phase, digest, replacements, allow_existing_diagnostics=allow_existing_diagnostics
+    )
+    return {
+        "action": action,
+        "output": str(output),
+        "candidate_sha256": result["candidate_sha256"],
+        "residual_diagnostics": result["residual_diagnostics"],
+    }
 
 
 def replace_cover(
@@ -34,45 +69,27 @@ def replace_cover(
         mime = "image/jpeg"
     else:
         raise ValueError("Supply a JPEG or PNG cover")
-    with epub_safe.checked_package(source, editing=True) as book:
-        source, archive, package, root, digest = book
-        root = deepcopy(root)
-        assert digest is not None
-        if root.get("version") != "3.0":
-            raise ValueError("Migrate to EPUB 3 before editing")
-        metadata = required(root, tag(OPF, "metadata"))
+
+    def change(book: CheckedPackage, root: etree._Element, _metadata: etree._Element) -> dict[str, bytes] | None:
         covers = PackageIndex(root).with_property("cover-image")
         if len(covers) != 1:
             raise ValueError("Confirm the intended embedded cover before replacement")
-        member, fragment = local_target(package, covers[0].href)
+        member, fragment = local_target(book.member, covers[0].href)
         if fragment:
             raise ValueError("Cover manifest reference must identify a whole image")
         if covers[0].media_type != mime:
             raise ValueError("Supply an image matching the existing cover media type")
-        if archive.getinfo(member).file_size == len(data) and data == archive.read(member):
-            if epub_safe.sha256_file(source) != digest:
-                raise ValueError("Source EPUB changed during editing")
-            return {"action": "keep"}
-        set_modified(metadata)
-        replacements = {member: data}
-        updated_package = serialize(root)
-        if archive.read(package) != updated_package:
-            replacements[package] = updated_package
-    with TemporaryDirectory(prefix="bookrefine-cover-") as folder:
-        stage = Path(folder)
-        (stage / "cover").write_bytes(data)
-        result = run_native("raster", stage, {"cover": mime}, "cover")[0]
-        if result.get("status") != "ok" or result.get("frame_count") != 1:
-            raise ValueError("Cover decoding failed or image exceeds safe decoding limits")
-    result = epub_safe.validate_edit(
-        source, output, report_dir, "cover", digest, replacements, allow_existing_diagnostics=allow_existing_diagnostics
-    )
-    return {
-        "action": "replace",
-        "output": str(output),
-        "candidate_sha256": result["candidate_sha256"],
-        "residual_diagnostics": result["residual_diagnostics"],
-    }
+        if book.archive.getinfo(member).file_size == len(data) and data == book.archive.read(member):
+            return None
+        with TemporaryDirectory(prefix="bookrefine-cover-") as folder:
+            stage = Path(folder)
+            (stage / "cover").write_bytes(data)
+            result = run_native("raster", stage, {"cover": mime}, "cover")[0]
+            if result.get("status") != "ok" or result.get("frame_count") != 1:
+                raise ValueError("Cover decoding failed or image exceeds safe decoding limits")
+        return {member: data}
+
+    return _edit_package(source, output, report_dir, "cover", "replace", change, allow_existing_diagnostics)
 
 
 def edit_metadata(
@@ -85,13 +102,8 @@ def edit_metadata(
 ) -> dict:
     if not fields or not fields.keys() <= set(METADATA_FIELDS) or any(not value.strip() for value in fields.values()):
         raise ValueError("Supply verified, nonempty metadata fields")
-    with epub_safe.checked_package(source, editing=True) as book:
-        source, archive, package, root, digest = book
-        root = deepcopy(root)
-        assert digest is not None
-        if root.get("version") != "3.0":
-            raise ValueError("Migrate to EPUB 3 before editing")
-        metadata = required(root, tag(OPF, "metadata"))
+
+    def change(_book: CheckedPackage, _root: etree._Element, metadata: etree._Element) -> dict[str, bytes] | None:
         changed = False
         for name, value in fields.items():
             nodes = metadata.findall(tag(DC, name))
@@ -104,24 +116,6 @@ def edit_metadata(
                 raise ValueError(f"Review complex dc:{name} content before editing")
             node.text = value
             changed = True
-        if not changed:
-            if epub_safe.sha256_file(source) != digest:
-                raise ValueError("Source EPUB changed during editing")
-            return {"action": "keep"}
-        set_modified(metadata)
-        replacements = {package: serialize(root)}
-    result = epub_safe.validate_edit(
-        source,
-        output,
-        report_dir,
-        "metadata",
-        digest,
-        replacements,
-        allow_existing_diagnostics=allow_existing_diagnostics,
-    )
-    return {
-        "action": "edit",
-        "output": str(output),
-        "candidate_sha256": result["candidate_sha256"],
-        "residual_diagnostics": result["residual_diagnostics"],
-    }
+        return {} if changed else None
+
+    return _edit_package(source, output, report_dir, "metadata", "edit", change, allow_existing_diagnostics)

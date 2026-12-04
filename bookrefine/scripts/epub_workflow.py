@@ -1,6 +1,7 @@
 import json
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile
@@ -85,25 +86,17 @@ def main(argv=None):
             result = migrate_epub2(args.source, args.output, args.reports)
         elif args.command == "layout":
             result = layout_book(args.source, args.member)
-        elif args.command == "replace-cover":
-            result = edit_book(
-                args.source,
-                args.output,
-                args.reports,
-                lambda source, output, reports: replace_cover(
-                    source, output, reports, args.image, allow_existing_diagnostics=args.allow_existing_diagnostics
-                ),
-            )
         else:
-            fields = {name: getattr(args, name) for name in METADATA_FIELDS if getattr(args, name) is not None}
-            result = edit_book(
-                args.source,
-                args.output,
-                args.reports,
-                lambda source, output, reports: edit_metadata(
-                    source, output, reports, fields, allow_existing_diagnostics=args.allow_existing_diagnostics
-                ),
+            operation = (
+                partial(replace_cover, image=args.image, allow_existing_diagnostics=args.allow_existing_diagnostics)
+                if args.command == "replace-cover"
+                else partial(
+                    edit_metadata,
+                    fields={name: getattr(args, name) for name in METADATA_FIELDS if getattr(args, name) is not None},
+                    allow_existing_diagnostics=args.allow_existing_diagnostics,
+                )
             )
+            result = edit_book(args.source, args.output, args.reports, operation)
     except (ValueError, OSError, BadZipFile, KeyError, TypeError, etree.XMLSyntaxError) as error:
         print_error(error)
         return 1
