@@ -141,8 +141,8 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
             if fragment or member.endswith("/"):
                 blocked.append(identifier)
                 continue
-            if member in files and files[member] != kind:
-                raise ValueError(f"Conflicting media types for EPUB member: {member}")
+            if member in files:
+                raise ValueError(f"Duplicate or conflicting manifest resource: {member}")
             files[member] = kind
             properties = item.properties
             if kind == "application/xhtml+xml":
@@ -262,12 +262,14 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
             "viewport_escapes", False
         )
         item["missing_images"] = sum(not img["loaded"] for img in item.get("images", []))
+    completed = sum(not row.get("incomplete", False) for row in checks)
+    requested = len(VIEWPORT_WIDTHS) * len(chosen)
     incomplete_reasons = []
     if unsupported_spine:
         incomplete_reasons.append("unsupported_or_missing_spine")
     if skipped:
         incomplete_reasons.append("fixed_layout")
-    if len(checks) != len(VIEWPORT_WIDTHS) * len(chosen) or any(row.get("incomplete") for row in checks):
+    if completed != requested:
         incomplete_reasons.append("missing_measurements")
     review_reasons = []
     if image_issues:
@@ -290,8 +292,8 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
             "linear_xhtml_members": len(set(ordered)),
             "unselected_linear_members": len(set(ordered) - set(chosen)),
             "unstaged_unselected_xhtml": len(excluded),
-            "requested_measurements": len(VIEWPORT_WIDTHS) * len(chosen),
-            "completed_measurements": sum(not row.get("incomplete", False) for row in checks),
+            "requested_measurements": requested,
+            "completed_measurements": completed,
             "fixed_layout_members": sorted(fixed),
             "raster_members": len(declared_raster),
             "raster_checked": len(image_reports),

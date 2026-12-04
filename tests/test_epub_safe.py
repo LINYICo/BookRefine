@@ -692,3 +692,25 @@ def test_verify_file_rejects_replacement_with_identical_bytes(tmp_path, monkeypa
     monkeypatch.setattr(epub_safe, "file_digest", replace_during_hash)
     with pytest.raises(ValueError, match="changed"):
         epub_safe.verify_file(path, digest, "changed")
+
+
+def test_fidelity_rejects_duplicate_manifest_resource(tmp_path):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        opf = archive.read("OPS/package.opf").replace(
+            b"</manifest>", b'<item id="alias" href="ch1.xhtml" media-type="image/svg+xml"/></manifest>'
+        )
+    epub_safe.replace_members(source, candidate, {"OPS/package.opf": opf})
+    with pytest.raises(ValueError, match="Duplicate OPF manifest resource"):
+        epub_safe.compare_epubs(source, candidate, preserve_text=True)
+
+
+def test_fidelity_requires_xhtml_document_root(tmp_path):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        chapter = archive.read("OPS/ch1.xhtml").replace(b"<html ", b"<fake ", 1).replace(b"</html>", b"</fake>")
+    epub_safe.replace_members(source, candidate, {"OPS/ch1.xhtml": chapter})
+    with pytest.raises(ValueError, match="Invalid spine XHTML document"):
+        epub_safe.compare_epubs(source, candidate, preserve_text=True)

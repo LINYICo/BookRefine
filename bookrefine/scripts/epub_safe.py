@@ -308,10 +308,18 @@ def _spine_and_docs(
 ) -> tuple[list, dict[str, str], dict[str, str], list[str]]:
     pkg, root = single_package(archive)
     index = PackageIndex(root)
-    targets = {item.identifier: local_reference(pkg, item.href) for item in index.items}
-    nav_docs = {
-        target[0] for item in index.items if "nav" in item.properties and (target := targets[item.identifier])
-    }
+    targets = {}
+    nav_docs = set()
+    local_members = set()
+    for item in index.items:
+        target = local_reference(pkg, item.href)
+        targets[item.identifier] = target
+        if target is not None:
+            member = target[0]
+            _require(member not in local_members, f"Duplicate OPF manifest resource: {member}")
+            local_members.add(member)
+            if "nav" in item.properties:
+                nav_docs.add(member)
     _require(bool(index.refs), f"Empty spine in OPF package: {pkg}")
     seq = []
     text_hashes: dict[str, str] = {}
@@ -328,7 +336,7 @@ def _spine_and_docs(
         linear = ref.get("linear", "yes")
         _require(linear in {"yes", "no"}, f"Invalid spine linear flag: {linear!r}")
         seq.append((member, linear))
-        if not (read_text or read_links) or member in text_hashes or member in links:
+        if not (read_text or read_links) or member in text_hashes or member in links or member in skipped:
             continue
         if index.by_id[idref].media_type != "application/xhtml+xml" or member in nav_docs:
             skipped.add(member)
@@ -337,7 +345,9 @@ def _spine_and_docs(
         if key not in readings:
             raw = read_xml_member(archive, member)
             document = parse_legacy_xhtml(raw) if legacy else parse_xml(raw)
-            body = required(document.getroot(), tag(XHTML, "body"))
+            document_root = document.getroot()
+            _require(document_root.tag == tag(XHTML, "html"), f"Invalid spine XHTML document: {member}")
+            body = required(document_root, tag(XHTML, "body"))
             readings[key] = (
                 _hash_reading_text(body) if read_text else None,
                 _hash_reading_links(body) if read_links else None,
@@ -452,13 +462,11 @@ def _replace_members(
                         out_zip.writestr(entry, replacements[name])
                     else:
                         with archive.open(info) as src_member, out_zip.open(entry, "w") as dst_member:
-                            digest = None if name in before else sha256()
+                            digest = sha256()
                             while chunk := src_member.read(CHUNK_SIZE):
-                                if digest is not None:
-                                    digest.update(chunk)
+                                digest.update(chunk)
                                 dst_member.write(chunk)
-                            if digest is not None:
-                                before[name] = digest.hexdigest()
+                            before[name] = digest.hexdigest()
                 for name, data in additions.items():
                     out_zip.writestr(name, data, compress_type=ZIP_DEFLATED)
 

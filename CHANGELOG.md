@@ -5,7 +5,6 @@
 ### Improvements
 
 - Share metadata and cover editing preparation and delivery.
-
 - Record successful local acceptance with source identity, tool versions, test counts, audit status, and archive SHA-256. Add opt-in private-book benchmarks.
 - Report sampled layout coverage, fixed-layout resources, raster coverage, and unverified rendering features explicitly.
 - Preserve nonblocking WeChat Reading gateway upgrade notices and document official search context handling.
@@ -16,47 +15,35 @@
 
 ### Optimizations
 
+- Remove redundant member-hash branches and reuse layout measurement counts.
 - Release temporary native image objects per raster, reuse page URLs across viewports, and reject undeclared resources before resolving their paths.
-
 - Hash staged archives through the existing verification handle and share file-integrity checks across editing and delivery.
-
 - Avoid reparsing legacy XHTML when entity normalization leaves the original bytes unchanged.
-
 - Reuse previously checked ZIP structure only after verifying the archive digest, avoid rereading identical replacement members, and skip default layout sampling for explicit selections.
-
 - Stream reading-text fingerprints by block and index existing OPF identifiers once during migration.
 - Simplify Swift layout result encoding and use the same package index for single-rendition fidelity checks.
-
 - Share member hashing and fidelity comparison logic, parse EPUB references once, and compare migrated XHTML bytes directly rather than hashing both copies.
-
 - Inspect gateway JSON values directly instead of serializing the entire response again.
 - Combine ZIP path conflict checks, avoid scanning every chapter to identify the cover, prioritize directly referenced images, and skip native decoding when the selected cover is unchanged.
 - Compare ordered link fingerprints instead of retaining complete link lists in memory, and defer external validation until candidate integrity checks succeed.
-
 - Prioritize selected pages during preview staging, omit unselected XHTML, and sample declared SVG and MathML examples and the largest eligible chapter.
 - Process legacy XHTML one document at a time, validate navigation fragments, and bound cumulative migration XML sizes.
 - Reuse verified EPUBCheck diagnostics for an unchanged EPUB 3 migration baseline within the same workflow, eliminating one validator invocation when editing follows migration.
 
 ### Fixes
 
+- Reject duplicate manifest resource aliases and invalid XHTML document roots during fidelity checks.
 - Reject cover references to package or container files and missing compiler outputs; resolve raster paths before checking containment.
-
 - Verify digests against the same opened file identity and reject replacements during hashing, including unchanged edits.
-
 - Reject preview results when the source changes during staging or native checks.
-
 - Reject empty-spine layout requests and out-of-limit native raster measurements. Normalize unavailable-resource reports.
-
 - Validate benchmark result schemas, exit codes, and candidate digests, including standalone EPUB 2 migration. Verify file identity throughout validation and final delivery.
-
 - Skip malformed selected XHTML during preview and verify EPUBCheck input aliases before publishing reports.
 - Reject invalid OPF roots, fragmented spine resources, stale reused-report paths, and changes to source identity during archive construction.
-
 - Reject EPUBCheck reports when input identity or timestamps change during validation, and isolate acceptance subprocesses from injected credentials.
 - Reject ambiguous or nonfinite gateway JSON and oversized requests, preserve validation report hashes, and reject empty acceptance or invalid benchmark results.
 - Avoid mutating the shared parsed OPF during migration and edits. Require a verified image-only cover before exempting layout overflow, and report incomplete and review reasons separately.
 - Check candidate structure even when an authorized edit relaxes fidelity, reject stale source digests and oversized candidate archives before validation, and verify archive identity before reusing member hashes.
-
 - Recheck the final candidate digest before delivering a migrated edit and require the expected EPUB package versions during validated changes.
 
 ### Security
