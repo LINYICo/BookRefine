@@ -118,8 +118,14 @@ def run_native(mode: Literal["layout"], stage: Path, types: dict[str, str], *mem
 def run_native(
     mode: Literal["raster", "layout"], stage: Path, types: dict[str, str], *members: str
 ) -> list[RasterReport] | list[LayoutReport]:
-    if not types:
+    if mode not in ("layout", "raster"):
+        raise ValueError("Invalid native preview mode")
+    if len(set(members)) != len(members) or not set(members) <= types.keys():
+        raise ValueError("Native preview members must be distinct declared resources")
+    if not types or (mode == "layout" and not members):
         return []
+    if mode == "layout" and any(types[member] != "application/xhtml+xml" for member in members):
+        raise ValueError("Native layout requires XHTML resources")
     script = Path(__file__).with_name("epub_preview.swift")
     with TemporaryDirectory(prefix="bookrefine-native-") as folder:
         manifest = Path(folder) / "request.json"

@@ -2,7 +2,7 @@
 
 ## Candidate files and delivery
 
-Use an unused output and report directory. Preserve the original and record its SHA-256. Stage edits in a private temporary directory beside the destination. Verify the authorized member changes, reading order, text, links, and both archive digests before publishing the candidate with a hard link. Reuse member digests only for byte-identical verified archives. Never overwrite an existing destination.
+Use an unused output and report directory. Preserve the original and record its SHA-256. Stage edits in a private temporary directory beside the destination. Verify the authorized member changes, reading order, text, links, and both archive digests before publishing the candidate with a hard link. Reuse member digests only for byte-identical verified archives. Verify both archive identities across the entire comparison and carry the source identity through edit preparation and delivery. Never overwrite an existing destination.
 
 For migration, compare the original with the EPUB 3 baseline, then compare that baseline with the edited candidate. Report changes and unsupported checks. Preserve raw validation reports. Within one migration and edit workflow, reuse verified diagnostics only for a byte-identical baseline. The next EPUBCheck run must report the same checker version. `source-reused.json` references the original raw report and records the baseline and raw report digests.
 

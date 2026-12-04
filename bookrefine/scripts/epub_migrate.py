@@ -267,17 +267,25 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
             if fragment or member in documents:
                 raise ValueError("Duplicate or fragmented XHTML manifest resource requires review")
             documents[member] = item.element
-        nav, labels, fragments = navigation(ncx, ncx_path, nav_path, documents, uid, language, guide)
         input_bytes = 0
-        output_bytes = 0
-        for member, item in documents.items():
-            input_bytes += archive.getinfo(member).file_size
+        for member in documents:
+            info = archive.getinfo(member)
+            if info.is_dir() or info.file_size > epub_safe.LIMIT_XML:
+                raise ValueError(f"Invalid or oversized migration XHTML member: {member}")
+            input_bytes += info.file_size
             if input_bytes > MAX_MIGRATION_XML_BYTES:
                 raise ValueError("Migration XHTML input exceeds the cumulative size limit")
+        nav, labels, fragments = navigation(ncx, ncx_path, nav_path, documents, uid, language, guide)
+        if len(nav) > epub_safe.LIMIT_XML:
+            raise ValueError("Migration navigation exceeds the XML size limit")
+        output_bytes = 0
+        for member, item in documents.items():
             raw = epub_safe.read_xml_member(archive, member)
             data = _migrate_document(
                 raw, member, item, fragments.get(member, set()), labels.get(member, title), title, member == cover_page
             )
+            if len(data) > epub_safe.LIMIT_XML:
+                raise ValueError(f"Migration XHTML output exceeds the XML size limit: {member}")
             output_bytes += len(data)
             if output_bytes > MAX_MIGRATION_XML_BYTES:
                 raise ValueError("Migration XHTML output exceeds the cumulative size limit")

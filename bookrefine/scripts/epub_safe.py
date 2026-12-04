@@ -395,11 +395,13 @@ def _replace_members(
 
     with source.open("rb") as stream, ZipFile(stream) as archive:
         initial = file_identity(os.fstat(stream.fileno()))
+        names = check_zip(archive, stream)
+        protected = protection_entries(names)
+        _require(not protected, f"Protected publication: {', '.join(protected)}")
         stream.seek(0)
         source_digest = file_digest(stream, "sha256").hexdigest()
         if expected_source_digest is not None:
             _require(source_digest == expected_source_digest, "Source EPUB changed before editing")
-        names = check_zip(archive, stream)
         for name, data in additions.items():
             _require(
                 safe_member(name) and not name.endswith("/") and name not in names and name not in PROTECTION,
@@ -411,8 +413,6 @@ def _replace_members(
             not (removals & ({CONTAINER, "mimetype"} | PROTECTION)), "Cannot remove container or protection entries"
         )
         _require(not any(archive.getinfo(name).is_dir() for name in removals), "Cannot remove directory entries")
-        protected = protection_entries(names)
-        _require(not protected, f"Protected publication: {', '.join(protected)}")
         if expected_source_version is not None:
             _require(
                 single_package(archive)[1].get("version") == expected_source_version,

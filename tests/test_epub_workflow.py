@@ -445,3 +445,29 @@ def test_migration_rejects_fragmented_ncx_reference(tmp_path, monkeypatch):
     monkeypatch.setattr(epub_safe, "validate_edit", lambda *_args, **_kwargs: pytest.fail("Unexpected validation"))
     with pytest.raises(ValueError, match="whole document"):
         migrate_epub2(candidate, tmp_path / "output.epub", tmp_path / "reports")
+
+
+def test_migration_checks_total_input_before_transforming(tmp_path, monkeypatch):
+    source = tmp_path / "source.epub"
+    make_multichapter_epub2(source)
+    with ZipFile(source) as archive:
+        total = sum(archive.getinfo(member).file_size for member in ("OEBPS/ch1.xhtml", "OEBPS/ch2.xhtml"))
+    monkeypatch.setattr("bookrefine.scripts.epub_migrate.MAX_MIGRATION_XML_BYTES", total - 1)
+    monkeypatch.setattr(
+        "bookrefine.scripts.epub_migrate._migrate_document", lambda *_: pytest.fail("Unexpected XHTML transformation")
+    )
+    with pytest.raises(ValueError, match="cumulative size limit"):
+        migrate_epub2(source, tmp_path / "output.epub", tmp_path / "reports")
+
+
+def test_native_request_rejects_undeclared_or_duplicate_members(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        "bookrefine.scripts.epub_native.native_binary", lambda *_: pytest.fail("Unexpected native compilation")
+    )
+    with pytest.raises(ValueError, match="distinct declared resources"):
+        run_native("layout", tmp_path, {}, "missing.xhtml")
+    with pytest.raises(ValueError, match="distinct declared resources"):
+        run_native("raster", tmp_path, {"cover.png": "image/png"}, "cover.png", "cover.png")
+    with pytest.raises(ValueError, match="requires XHTML"):
+        run_native("layout", tmp_path, {"cover.png": "image/png"}, "cover.png")
+    assert run_native("layout", tmp_path, {"cover.png": "image/png"}) == []
