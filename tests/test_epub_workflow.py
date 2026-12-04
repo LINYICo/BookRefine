@@ -414,3 +414,17 @@ def test_layout_rejects_source_changed_during_native_check(tmp_path, monkeypatch
     monkeypatch.setattr(epub_review, "run_native", fake_native)
     with pytest.raises(ValueError, match="Source EPUB changed during layout checks"):
         check_layout(source, ["OPS/ch1.xhtml"])
+
+
+def test_cover_cannot_reference_package_document(tmp_path, monkeypatch):
+    source, candidate, output = (tmp_path / f"{name}.epub" for name in ("source", "candidate", "output"))
+    image = tmp_path / "cover.png"
+    make_bilingual_epub3(source)
+    image.write_bytes(make_valid_png(1, 1))
+    with ZipFile(source) as archive:
+        opf = archive.read("OPS/package.opf").replace(b'href="cover.png"', b'href="package.opf"')
+    epub_safe.replace_members(source, candidate, {"OPS/package.opf": opf})
+    monkeypatch.setattr("bookrefine.scripts.epub_edit.run_native", lambda *_: pytest.fail("Unexpected native decode"))
+    with pytest.raises(ValueError, match="whole image"):
+        replace_cover(candidate, output, tmp_path / "reports", image)
+    assert not output.exists()

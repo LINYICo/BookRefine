@@ -249,7 +249,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         for item in image_issues:
             files.pop(item["member"])
         if cover_image and cover_image not in files:
-            unavailable = sorted(set(unavailable) | {cover_image})
+            unavailable.append(cover_image)
         skipped = sorted(set(chosen) & fixed)
         render = [member for member in chosen if member not in fixed and member in files]
         checks = run_native("layout", stage, files, *render) if render else []

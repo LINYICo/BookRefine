@@ -16,6 +16,8 @@
 
 ### Optimizations
 
+- Release temporary native image objects per raster, reuse page URLs across viewports, and reject undeclared resources before resolving their paths.
+
 - Hash staged archives through the existing verification handle and share file-integrity checks across editing and delivery.
 
 - Avoid reparsing legacy XHTML when entity normalization leaves the original bytes unchanged.
@@ -36,6 +38,8 @@
 - Reuse verified EPUBCheck diagnostics for an unchanged EPUB 3 migration baseline within the same workflow, eliminating one validator invocation when editing follows migration.
 
 ### Fixes
+
+- Reject cover references to package or container files and missing compiler outputs; resolve raster paths before checking containment.
 
 - Verify digests against the same opened file identity and reject replacements during hashing, including unchanged edits.
 

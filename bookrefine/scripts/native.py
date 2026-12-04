@@ -84,11 +84,11 @@ def prune_native_cache(*, older_than_days: int = 30, keep_per_helper: int = 2) -
 def native_binary(source: Path) -> Path:
     if platform.system() != "Darwin" or int(platform.mac_ver()[0].split(".")[0]) < 26:
         raise ValueError("BookRefine requires macOS 26 or later")
+    CACHE.mkdir(mode=0o700, exist_ok=True)
+    _check_cache()
     compiler, flags, toolchain = _toolchain(os.environ.get("DEVELOPER_DIR", ""), os.environ.get("TOOLCHAINS", ""))
     code = source.read_bytes()
     fingerprint = sha256(code + toolchain).hexdigest()
-    CACHE.mkdir(mode=0o700, exist_ok=True)
-    _check_cache()
     binary = CACHE / f"{source.stem}-{fingerprint}"
     if binary.exists(follow_symlinks=False):
         return _check_binary(binary)
@@ -109,7 +109,10 @@ def native_binary(source: Path) -> Path:
             diagnostics.seek(0)
             message = diagnostics.read(4096).decode(errors="replace").strip()
             raise ValueError(f"Swift compilation failed for {source.name}: {message}")
+        if not staged.is_file() or staged.is_symlink():
+            raise ValueError(f"Swift compiler did not produce an executable for {source.name}")
         staged.chmod(0o700)
+        _check_binary(staged)
         with suppress(FileExistsError):
             os.link(staged, binary)
     return _check_binary(binary)

@@ -99,8 +99,12 @@ struct LocalResources: URLSchemeHandler {
                 return
             }
             let member = String(url.path.dropFirst())
+            guard let mime = types[member] else {
+                continuation.finish(throwing: URLError(.fileDoesNotExist))
+                return
+            }
             let file = root.appendingPathComponent(member).resolvingSymlinksInPath().standardizedFileURL
-            guard let mime = types[member], file.path.hasPrefix(root.path + "/"),
+            guard file.path.hasPrefix(root.path + "/"),
                   let length = try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize, length <= maxResourceBytes,
                   let data = try? Data(contentsOf: file, options: .mappedIfSafe), data.count <= maxResourceBytes else {
                 continuation.finish(throwing: URLError(.fileDoesNotExist))
@@ -264,13 +268,14 @@ func inspectLayout(root: URL, types: [String: String], members: [String],
     else { throw URLError(.cannotLoadFromNetwork) }
     let resources = LocalResources(root: root.resolvingSymlinksInPath().standardizedFileURL, types: types)
     var checks: [LayoutReport] = []
+    checks.reserveCapacity(members.count * viewport.widths.count)
     for member in members {
+        var location = URLComponents()
+        location.scheme = "bookrefine"
+        location.host = "preview"
+        location.path = "/" + member
+        guard let url = location.url else { throw URLError(.badURL) }
         for width in viewport.widths {
-            var location = URLComponents()
-            location.scheme = "bookrefine"
-            location.host = "preview"
-            location.path = "/" + member
-            guard let url = location.url else { throw URLError(.badURL) }
             var report = await measurePage(url, width: width, height: viewport.height, resources: resources, blocker: blocker)
                 ?? LayoutReport(incomplete: true)
             report.member = member
@@ -297,7 +302,7 @@ struct PreviewRequest: Decodable {
 
 let args = Array(CommandLine.arguments.dropFirst())
 guard args.count == 3 else { exit(2) }
-let directory = URL(fileURLWithPath: args[0], isDirectory: true).standardizedFileURL
+let directory = URL(fileURLWithPath: args[0], isDirectory: true).resolvingSymlinksInPath().standardizedFileURL
 do {
     let request = try JSONDecoder().decode(PreviewRequest.self, from: Data(contentsOf: URL(fileURLWithPath: args[1])))
     guard request.version == 1 else { throw URLError(.cannotParseResponse) }
@@ -316,12 +321,15 @@ do {
             await inspectLayout(root: directory, types: types, members: request.members, viewport: viewport)
         )
     } else {
+        let covers = Set(request.members)
         let result = types.keys.sorted().map { member in
-            let target = directory.appendingPathComponent(member).standardizedFileURL
-            guard target.path.hasPrefix(directory.path + "/"), let mime = types[member] else {
-                return RasterReport(member: member, status: "invalid_image")
+            autoreleasepool {
+                let target = directory.appendingPathComponent(member).resolvingSymlinksInPath().standardizedFileURL
+                guard target.path.hasPrefix(directory.path + "/"), let mime = types[member] else {
+                    return RasterReport(member: member, status: "invalid_image")
+                }
+                return inspectRaster(target, member: member, mime: mime, cover: covers.contains(member))
             }
-            return inspectRaster(target, member: member, mime: mime, cover: request.members.contains(member))
         }
         report = try encoder.encode(result)
     }

@@ -81,7 +81,7 @@ def replace_cover(
         if len(covers) != 1:
             raise ValueError("Confirm the intended embedded cover before replacement")
         member, fragment = local_target(book.member, covers[0].href)
-        if fragment:
+        if fragment or member in {book.member, epub_safe.CONTAINER, "mimetype"} or member.endswith("/"):
             raise ValueError("Cover manifest reference must identify a whole image")
         if covers[0].media_type != mime:
             raise ValueError("Supply an image matching the existing cover media type")

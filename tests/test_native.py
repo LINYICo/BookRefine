@@ -39,7 +39,8 @@ def toolchain(tmp_path, monkeypatch):
         if state.error:
             options["stderr"].write(state.error)
             return SimpleNamespace(returncode=1)
-        output.write_bytes(code)
+        if not getattr(state, "omit_output", False):
+            output.write_bytes(code)
         return SimpleNamespace(returncode=0)
 
     monkeypatch.setattr(
@@ -166,3 +167,10 @@ def test_prune_native_cache_keeps_recent_helpers_and_unrelated_files(tmp_path, m
     assert native.prune_native_cache() == [helpers[0].name]
     assert not helpers[0].exists()
     assert helpers[1].exists() and helpers[2].exists() and unrelated.exists()
+
+
+def test_successful_compiler_without_output_is_rejected(source, toolchain):
+    toolchain.omit_output = True
+    with pytest.raises(ValueError, match="did not produce an executable"):
+        native.native_binary(source)
+    assert not list(native.CACHE.iterdir())

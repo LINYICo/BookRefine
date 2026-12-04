@@ -58,13 +58,14 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
             or {row["member"] for row in records} != set(types)
         ):
             raise ValueError("Native image report does not match the requested resources")
+        covers = set(members)
         for row in records:
             if row.get("status") not in ("ok", "invalid_image", "image_limit"):
                 raise ValueError("Invalid native image status")
             if row["status"] == "ok":
                 dimensions = row.get("dimensions")
                 count = row.get("frame_count")
-                pixel_limit = 40_000_000 if row["member"] in members else 5_600_000
+                pixel_limit = 40_000_000 if row["member"] in covers else 5_600_000
                 if (
                     not isinstance(dimensions, list)
                     or len(dimensions) != 2
@@ -143,7 +144,7 @@ def run_native(
             records = json.loads(data)
             validate_native_report(mode, records, types, members)
             return cast("list[RasterReport] | list[LayoutReport]", records)
-        except (OSError, subprocess.SubprocessError, json.JSONDecodeError, RecursionError) as error:
+        except (OSError, subprocess.SubprocessError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
             raise ValueError(
                 "Native checks did not complete. Verify the macOS Swift toolchain and input files."
             ) from error
