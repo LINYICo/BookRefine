@@ -4,7 +4,7 @@
 
 ### Improvements
 
-- Share metadata and cover editing preparation and delivery. Use a native secure alert for API key entry instead of maintaining a custom panel.
+- Share metadata and cover editing preparation and delivery.
 
 - Record successful local acceptance with source identity, tool versions, test counts, audit status, and archive SHA-256. Add opt-in private-book benchmarks.
 - Report sampled layout coverage, fixed-layout resources, raster coverage, and unverified rendering features explicitly.
