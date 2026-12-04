@@ -1,7 +1,6 @@
 import posixpath
 from collections import Counter
 from copy import deepcopy
-from itertools import count
 from pathlib import Path
 
 from lxml import etree
@@ -26,22 +25,20 @@ from .epub_safe import (
     tag,
 )
 
-
 MAX_MIGRATION_XML_BYTES = 256 * 1024**2
 
 
 def _unused_name(stem: str, used: set[str], suffix: str = "") -> str:
-    if stem + suffix not in used:
-        return stem + suffix
-    for index in count(1):
+    candidate = stem + suffix
+    index = 0
+    while candidate in used:
+        index += 1
         candidate = f"{stem}-{index}{suffix}"
-        if candidate not in used:
-            return candidate
-    raise AssertionError("Unreachable name allocation")
+    return candidate
 
 
 def migrate_metadata(root: etree._Element, metadata: etree._Element) -> None:
-    used_ids = {element.get("id") for element in root.iter() if element.get("id")}
+    used_ids = {value for element in root.iter() if (value := element.get("id"))}
     for index, element in enumerate(list(metadata), 1):
         if not isinstance(element.tag, str) or etree.QName(element).namespace != DC:
             continue
