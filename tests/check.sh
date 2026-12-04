@@ -8,6 +8,7 @@ fi
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
 source=$(git rev-parse --verify --end-of-options "${1:-HEAD}")
+source_type=$(git cat-file -t "$source")
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 trap 'exit 1' HUP INT TERM
@@ -66,11 +67,17 @@ awk -v heading="## $version - " '
   epubcheck --version
   xcrun swift --version
   uv pip freeze --python "$python"
-}
-"$python" -m pytest -c bookrefine/pyproject.toml tests -rP --release-zip "$snapshot/BookRefine.zip"
+} >"$scratch/environment.txt" 2>&1
+cat "$scratch/environment.txt"
+"$python" -m pytest -c bookrefine/pyproject.toml tests -rP --junitxml="$scratch/pytest.xml" --release-zip "$snapshot/BookRefine.zip"
+audit=0
 if [ "${BOOKREFINE_AUDIT_SECURITY:-0}" = 1 ]; then
   uv audit --project bookrefine --locked --no-dev
+  audit=1
 fi
 
 shasum -a 256 BookRefine.zip >BookRefine.zip.sha256
-cp BookRefine.zip BookRefine.zip.sha256 "$root/"
+"$python" tests/acceptance_report.py --source "$source" --source-type "$source_type" --version "$version" \
+  --environment "$scratch/environment.txt" --junit "$scratch/pytest.xml" --archive BookRefine.zip \
+  --audit "$audit" --output BookRefine.acceptance.json
+cp BookRefine.zip BookRefine.zip.sha256 BookRefine.acceptance.json "$root/"

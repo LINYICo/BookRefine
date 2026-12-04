@@ -421,7 +421,9 @@ def _replace_members(
             )
             _require(len(data) <= LIMIT_MEMBER, f"New member exceeds size limit: {name}")
         _require(removals <= names, "Removal target not in archive")
-        _require(not (removals & ({CONTAINER, "mimetype"} | PROTECTION)), "Cannot remove container or protection entries")
+        _require(
+            not (removals & ({CONTAINER, "mimetype"} | PROTECTION)), "Cannot remove container or protection entries"
+        )
         _require(not any(archive.getinfo(name).is_dir() for name in removals), "Cannot remove directory entries")
         added = {name: sha256(data).hexdigest() for name, data in additions.items()}
         protected = protection_entries(names)
@@ -663,9 +665,7 @@ def validate_edit(
     with TemporaryDirectory(prefix=".bookrefine-edit-", dir=output.parent) as folder:
         candidate = Path(folder) / "candidate.epub"
         before = _source_diagnostics(source, report_dir, digest)
-        result, fingerprints = _replace_members(
-            source, candidate, replacements, additions=additions, removals=removals
-        )
+        result, fingerprints = _replace_members(source, candidate, replacements, additions=additions, removals=removals)
         comparison = compare_epubs(
             source,
             candidate,

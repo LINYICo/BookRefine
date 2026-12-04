@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 import pytest
 
-from bookrefine.scripts import epub_safe
+from bookrefine.scripts import epub_review, epub_safe
 from bookrefine.scripts.epub_migrate import migrate_epub2
 from bookrefine.scripts.epub_review import check_layout, replace_cover, run_native, validate_native_report
 from bookrefine.scripts.epub_workflow import main
@@ -312,3 +312,18 @@ def test_migrate_then_edit_reuses_verified_epubcheck_result(tmp_path, monkeypatc
     reused = json.loads((reports / "edit" / "source-reused.json").read_text())
     assert reused["report"] == str((reports / "migration" / "migration.json").resolve())
     assert reused["checker_version"]
+
+def test_preview_staging_prioritizes_requested_page(tmp_path, monkeypatch):
+    archive_path = tmp_path / "resources.zip"
+    stage = tmp_path / "stage"
+    stage.mkdir()
+    with ZipFile(archive_path, "w") as archive:
+        archive.writestr("a.css", b"1234")
+        archive.writestr("z.xhtml", b"abcd")
+    types = {"a.css": "text/css", "z.xhtml": "application/xhtml+xml"}
+    monkeypatch.setattr(epub_review, "MAX_PREVIEW_BYTES", 5)
+    with ZipFile(archive_path) as archive:
+        skipped = epub_review.stage_members(archive, stage, types, priority=["z.xhtml"])
+    assert skipped == ["a.css"]
+    assert types == {"z.xhtml": "application/xhtml+xml"}
+    assert (stage / "z.xhtml").read_bytes() == b"abcd"

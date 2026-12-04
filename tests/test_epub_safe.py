@@ -224,7 +224,8 @@ def test_run_epubcheck_protects_source_unrelated_files_and_collisions(tmp_path):
         ),
     ),
 )
-def test_epubcheck_cleans_up_java_when_validation_ends(tmp_path, outcome, action, exception, message):
+def test_epubcheck_cleans_up_java_when_validation_ends(tmp_path, outcome, action, exception, message, monkeypatch):
+    monkeypatch.setenv("WEREAD_API_KEY", "wrk-synthetic-test")
     root = tmp_path
     source = root / "source.epub"
     make_bilingual_epub3(source)
@@ -246,6 +247,7 @@ public static void main(String[] args) throws Exception {
     executable.write_text(
         f"#!{sys.executable}\n"
         "import json, os, signal, subprocess, sys, time\nfrom pathlib import Path\n"
+        "assert 'WEREAD_API_KEY' not in os.environ\n"
         f"pidfile = Path({str(pidfile)!r})\n"
         f"java = subprocess.Popen(['java', '-cp', {str(root)!r}, 'Wait', str(pidfile)])\n"
         "while not pidfile.exists():\n    time.sleep(0.01)\n"

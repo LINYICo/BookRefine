@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -9,14 +10,21 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECK_SCRIPT = Path("tests/check.sh")
-RELEASE_FILES = ("BookRefine.zip", "BookRefine.zip.sha256")
+RELEASE_FILES = ("BookRefine.zip", "BookRefine.zip.sha256", "BookRefine.acceptance.json")
 
 
 @pytest.fixture
 def snapshot(tmp_path):
     repo = tmp_path / "repo"
     subprocess.run(["git", "init", "--quiet", str(repo)], check=True)
-    for relative in (CHECK_SCRIPT, "LICENSE", "CHANGELOG.md", "bookrefine/pyproject.toml", "bookrefine/SKILL.md"):
+    for relative in (
+        CHECK_SCRIPT,
+        "tests/acceptance_report.py",
+        "LICENSE",
+        "CHANGELOG.md",
+        "bookrefine/pyproject.toml",
+        "bookrefine/SKILL.md",
+    ):
         target = repo / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(REPO_ROOT / relative, target)
@@ -70,8 +78,10 @@ if [ "$1" = "-I" ] && [ "$2" = "-c" ] && [ "${3#*sys.version_info.releaselevel}"
   echo py315
 elif [ "$1" = "-m" ] && [ "$2" = pytest ] && [ "$3" != "--version" ]; then
   for arg in "$@"; do
+    case "$arg" in --junitxml=*) junit=${arg#--junitxml=} ;; esac
     archive=$arg
   done
+  printf '%s\\n' '<testsuites><testsuite><testcase classname="fixture" name="pass"/></testsuite></testsuites>' > "$junit"
   test "$archive" = "$PWD/BookRefine.zip"
   test -s "$archive"
   test ! -e release-environment.txt
@@ -109,6 +119,12 @@ fi
         with (repo / "BookRefine.zip").open("rb") as archive:
             digest = file_digest(archive, "sha256").hexdigest()
         assert (repo / "BookRefine.zip.sha256").read_text().split() == [digest, "BookRefine.zip"]
+        acceptance = json.loads((repo / "BookRefine.acceptance.json").read_text())
+        assert acceptance["source"] == tree
+        assert acceptance["source_type"] == "tree"
+        assert acceptance["archive_sha256"] == digest
+        assert acceptance["tests"]["passed"] == 1
+        assert acceptance["checks"]["security_audit"] == "not_run"
     else:
         assert "Simulated failed release acceptance" in result.stderr
     if status and previous_release:

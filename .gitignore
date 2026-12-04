@@ -9,5 +9,6 @@ __pycache__/
 uv.lock
 BookRefine.zip
 /BookRefine.zip.sha256
+/BookRefine.acceptance.json
 
 .pytest_cache/

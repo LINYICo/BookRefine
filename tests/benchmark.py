@@ -1,0 +1,106 @@
+"""Opt-in wall-clock benchmark for privately supplied EPUBs."""
+
+import argparse
+import json
+import platform
+import subprocess
+import sys
+from pathlib import Path
+from statistics import median
+from tempfile import TemporaryDirectory
+from time import perf_counter
+
+from bookrefine.scripts.epub_safe import checked_package, sha256_file
+from bookrefine.scripts.process_support import process_environment
+
+SKILL = Path(__file__).resolve().parents[1] / "bookrefine"
+
+
+def measure(source: Path, operation: str, repeat: int) -> dict:
+    trials = []
+    for index in range(repeat):
+        with TemporaryDirectory(prefix="bookrefine-benchmark-") as folder:
+            work = Path(folder)
+            command = [sys.executable, "-m", "scripts.epub_workflow", operation, str(source)]
+            if operation != "layout":
+                command.extend([str(work / "candidate.epub"), "--reports", str(work / "reports")])
+            if operation == "metadata":
+                command.extend(["--title", f"BookRefine benchmark {index}"])
+            start = perf_counter()
+            try:
+                result = subprocess.run(
+                    command,
+                    cwd=SKILL,
+                    env=process_environment(),
+                    capture_output=True,
+                    text=True,
+                    timeout=900,
+                    check=False,
+                )
+                elapsed = perf_counter() - start
+                payload = json.loads(result.stdout) if result.stdout.strip() else {}
+                status = payload.get("status", payload.get("action", "failed"))
+                trials.append({"seconds": elapsed, "exit_code": result.returncode, "status": status})
+            except subprocess.TimeoutExpired:
+                trials.append({"seconds": perf_counter() - start, "exit_code": None, "status": "timeout"})
+            except (ValueError, OSError):
+                trials.append({"seconds": perf_counter() - start, "exit_code": None, "status": "failed"})
+    accepted = [
+        trial["seconds"]
+        for trial in trials
+        if trial["exit_code"] == 0
+        or (operation == "layout" and trial["exit_code"] == 1 and trial["status"] in {"review", "incomplete"})
+    ]
+    return {"operation": operation, "trials": trials, "median_seconds": median(accepted) if accepted else None}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("book", type=Path)
+    parser.add_argument("--repeat", type=int, default=3)
+    parser.add_argument("--operation", action="append", choices=("metadata", "migrate", "layout"))
+    args = parser.parse_args()
+    if not 1 <= args.repeat <= 10:
+        parser.error("repeat must be between 1 and 10")
+    source = args.book.resolve()
+    operations = list(dict.fromkeys(args.operation or ["metadata"]))
+    with checked_package(source, editing=True) as book:
+        version = book.root.get("version")
+        digest = book.digest
+        entries = len(book.archive.infolist())
+    if "migrate" in operations and version != "2.0":
+        parser.error("migrate requires an EPUB 2 source")
+    results = [measure(source, operation, args.repeat) for operation in operations]
+    if sha256_file(source) != digest:
+        raise ValueError("Benchmark source changed")
+    print(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "python": platform.python_version(),
+                "platform": platform.platform(),
+                "epub_version": version,
+                "archive_bytes": source.stat().st_size,
+                "archive_entries": entries,
+                "source_sha256": digest,
+                "results": results,
+            },
+            indent=2,
+        )
+    )
+    return int(
+        any(
+            trial["exit_code"] != 0
+            and not (
+                result["operation"] == "layout"
+                and trial["exit_code"] == 1
+                and trial["status"] in {"review", "incomplete"}
+            )
+            for result in results
+            for trial in result["trials"]
+        )
+    )
+
+
+if __name__ == "__main__":
+    sys.exit(main())

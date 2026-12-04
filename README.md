@@ -26,8 +26,10 @@ BookRefine is a macOS agent skill for editing, migrating, and validating EPUB pu
 flowchart TB
     Agent["Agent client"] --> Skill["BookRefine skill"]
     Skill --> EPUB["EPUB workflow"]
-    EPUB --> Check["EPUBCheck and integrity checks"]
-    EPUB --> Native["Compiled Swift: WebPage and Image I/O"]
+    EPUB --> Package["OPF index and safe archive changes"]
+    EPUB --> Check["Fidelity checks and EPUBCheck"]
+    EPUB --> Preview["Preview staging and typed protocol"]
+    Preview --> Native["Compiled Swift: WebPage and Image I/O"]
     Skill --> WeRead["WeChat Reading client"]
     WeRead --> Keychain["Compiled Swift: Security"]
     WeRead --> Gateway["WeChat Reading gateway"]
@@ -102,7 +104,15 @@ sh tests/check.sh
 sh tests/check.sh "$(git write-tree)"
 ```
 
-Acceptance resolves current compatible stable dependencies, checks environment consistency, runs Ruff, ty, Swift type checking, regression tests, and standalone ZIP installation. The script prints environment details and writes the tested `BookRefine.zip` and its SHA-256 checksum after the checks pass. Native rendering and Keychain access depend on the local macOS environment. Set `BOOKREFINE_AUDIT_SECURITY=1` to include the uv security audit.
+Acceptance resolves current compatible stable dependencies, checks environment consistency, runs Ruff, ty, Swift type checking, regression tests, and standalone ZIP installation. The script writes the verified `BookRefine.zip`, its SHA-256 checksum, and `BookRefine.acceptance.json` after checks pass. The acceptance report records the Git object, actual environment, archive digest, test counts, skipped tests, and audit status. Native rendering and Keychain access depend on the local macOS environment. Set `BOOKREFINE_TEST_KEYCHAIN=1` and `BOOKREFINE_AUDIT_SECURITY=1` to include the credential lifecycle test and uv security audit.
+
+Run an opt-in benchmark with a private EPUB outside the repository:
+
+```sh
+bookrefine/.venv/bin/python -m tests.benchmark /path/to/book.epub --repeat 3 --operation metadata --operation layout
+```
+
+Use `--operation migrate` for EPUB 2. The benchmark reports individual wall-clock durations and their median, preserves the source, and deletes temporary candidates. Keep reports private. Compare identical books and operations in the same environment; the first trial may include native compilation.
 
 Follow [WRITING.md](WRITING.md) and record changes in [CHANGELOG.md](CHANGELOG.md). For an authorized release, update the version declarations and changelog, run local acceptance against the release commit, and publish the verified ZIP with the matching changelog entry.
 

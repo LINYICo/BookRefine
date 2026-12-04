@@ -403,6 +403,13 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
             "bookrefine/scripts/weread/client.py",
             "bookrefine/scripts/weread/cli.py",
             "bookrefine/scripts/epub_safe.py",
+            "bookrefine/scripts/epub_edit.py",
+            "bookrefine/scripts/epub_native.py",
+            "bookrefine/scripts/epub_package.py",
+            "bookrefine/scripts/epub_paths.py",
+            "bookrefine/scripts/epub_text.py",
+            "bookrefine/scripts/epubcheck.py",
+            "bookrefine/scripts/process_support.py",
             "bookrefine/scripts/cli_support.py",
             "bookrefine/scripts/epub_migrate.py",
             "bookrefine/scripts/epub_preview.swift",
@@ -565,3 +572,26 @@ assert not a.has_errors
         check=True,
         timeout=120,
     )
+
+def test_validate_edit_delivers_exact_structural_removal(tmp_path):
+    source = tmp_path / "source.epub"
+    augmented = tmp_path / "augmented.epub"
+    output = tmp_path / "output.epub"
+    make_bilingual_epub3(source)
+    package = "OPS/package.opf"
+    member = "OPS/unused.png"
+    with ZipFile(source) as archive:
+        original = archive.read(package)
+    changed = original.replace(
+        b"</manifest>",
+        b'<item id="unused" href="unused.png" media-type="image/png"/></manifest>',
+    )
+    epub_safe.replace_members(source, augmented, {package: changed}, additions={member: make_valid_png(1, 1)})
+    digest = epub_safe.sha256_file(augmented)
+    result = epub_safe.validate_edit(
+        augmented, output, tmp_path / "reports", "structure", digest, {package: original}, removals={member}
+    )
+    assert result["removed"] == [member]
+    assert result["changed"] == [package]
+    assert result["fidelity_checks"] == {"spine": True, "text": True, "links": True}
+    assert epub_safe.sha256_file(augmented) == digest

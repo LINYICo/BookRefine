@@ -4,6 +4,7 @@
 
 ### Improvements
 
+- Record successful local acceptance with source identity, tool versions, test counts, audit status, and archive SHA-256. Add opt-in private-book benchmarks.
 - Report sampled layout coverage, fixed-layout resources, raster coverage, and unverified rendering features explicitly.
 - Preserve nonblocking WeChat Reading gateway upgrade notices and document official search context handling.
 - Add explicit idle maintenance for stale native helper caches, preserving recent helpers and Keychain items.

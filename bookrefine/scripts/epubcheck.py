@@ -22,9 +22,7 @@ class Diagnostics(NamedTuple):
     occurrences: Counter
 
 
-def run_epubcheck(
-    book: Path, report: Path, executable: str, *, max_output: int, timeout: int
-) -> Diagnostics:
+def run_epubcheck(book: Path, report: Path, executable: str, *, max_output: int, timeout: int) -> Diagnostics:
     """Run official EPUBCheck without overwriting inputs or existing files; publish report only when complete."""
     _require(book.is_file(), f"EPUB file does not exist: {book}")
     log_path = report.with_suffix(".log")
