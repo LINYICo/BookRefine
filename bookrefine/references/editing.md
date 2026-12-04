@@ -10,7 +10,7 @@ Migrate before editing under the [EPUB 3 Recommendation](https://www.w3.org/TR/e
 .venv/bin/python -m scripts.epub_workflow migrate source.epub baseline.epub --reports migration-reports
 ```
 
-Migration builds EPUB 3 navigation from the NCX, updates the OPF and legacy XHTML one document at a time, and preserves stylesheets. Navigation fragments must resolve uniquely. Stop if protection, unsupported structures, or validation failures prevent a safe migration.
+Migration builds EPUB 3 navigation from the NCX, updates the OPF and legacy XHTML one document at a time, and preserves stylesheets. Retain up to 16 MiB of changed XHTML in memory; stage the rest privately beside the destination and stream it into the verified candidate. Each XHTML document is limited to 16 MiB, with a 256 MiB cumulative input and output limit. Navigation fragments must resolve uniquely. Stop if protection, unsupported structures, or validation failures prevent a safe migration.
 
 ## Edit content
 

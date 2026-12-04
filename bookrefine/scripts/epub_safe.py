@@ -6,7 +6,7 @@ import posixpath
 import re
 import stat
 import struct
-from collections.abc import Generator
+from collections.abc import Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from copy import copy
@@ -55,6 +55,26 @@ EPUB_COMPRESSION_LEVEL = 3
 class ArchiveFingerprint(NamedTuple):
     digest: str
     members: dict[str, str]
+
+
+class _StagedMember(NamedTuple):
+    path: Path
+    size: int
+    digest: str
+
+    @classmethod
+    def write(cls, path: Path, data: bytes) -> "_StagedMember":
+        with path.open("xb") as stream:
+            stream.write(data)
+        return cls(path, len(data), sha256(data).hexdigest())
+
+
+def _replacement_size(data: bytes | _StagedMember) -> int:
+    return len(data) if isinstance(data, bytes) else data.size
+
+
+def _replacement_digest(data: bytes | _StagedMember) -> str:
+    return sha256(data).hexdigest() if isinstance(data, bytes) else data.digest
 
 
 def parse_xml(data: bytes) -> etree._ElementTree:
@@ -136,7 +156,7 @@ def _bounded_zip(stream) -> ZipFile:
     start = len(tail) - 22
     if start < 0:
         raise BadZipFile("Missing ZIP end record")
-    if tail[start:start + 4] != b"PK\x05\x06" or tail[-2:] != b"\0\0":
+    if tail[start : start + 4] != b"PK\x05\x06" or tail[-2:] != b"\0\0":
         start = tail.rfind(b"PK\x05\x06")
     if start < 0 or len(tail) - start < 22:
         raise BadZipFile("Missing ZIP end record")
@@ -162,9 +182,10 @@ def _bounded_zip(stream) -> ZipFile:
     _require(offset + size == directory_end, "Invalid ZIP central directory offset")
     stream.seek(offset)
     directory = stream.read(size)
+    _require(len(directory) == size, "Truncated ZIP central directory")
     position = entries = 0
     while position < size:
-        if len(directory) - position < 46 or directory[position:position + 4] != b"PK\x01\x02":
+        if len(directory) - position < 46 or directory[position : position + 4] != b"PK\x01\x02":
             raise BadZipFile("Invalid ZIP central directory")
         position += 46 + sum(struct.unpack_from("<3H", directory, position + 28))
         entries += 1
@@ -425,7 +446,7 @@ def replace_members(
 def _replace_members(
     source: Path,
     output: Path,
-    replacements: dict[str, bytes],
+    replacements: Mapping[str, bytes | _StagedMember],
     *,
     additions: dict[str, bytes] | None = None,
     removals: set[str] | None = None,
@@ -477,20 +498,20 @@ def _replace_members(
         if additions:
             check_portable_paths(final_names)
         expanded_size = sum(
-            len(replacements[info.filename]) if info.filename in replacements else info.file_size
+            _replacement_size(replacements[info.filename]) if info.filename in replacements else info.file_size
             for info in archive.infolist()
             if info.filename not in removals
         ) + sum(map(len, additions.values()))
         _require(expanded_size <= LIMIT_TOTAL, "Candidate ZIP expanded size exceeds limit")
 
         for name, data in replacements.items():
-            _require(len(data) <= LIMIT_MEMBER, f"Replacement exceeds size limit: {name}")
+            _require(0 <= _replacement_size(data) <= LIMIT_MEMBER, f"Replacement exceeds size limit: {name}")
         added = {name: sha256(data).hexdigest() for name, data in additions.items()}
         before = {name: member_hash(archive, name) for name in replacements.keys() | removals}
         changed = {
             name: digest
             for name, data in replacements.items()
-            if (digest := sha256(data).hexdigest()) != before[name]
+            if (digest := _replacement_digest(data)) != before[name]
         }
         _require(bool(changed or added or removals), "Replacement bytes match the source EPUB")
 
@@ -508,7 +529,19 @@ def _replace_members(
                     if info.is_dir():
                         out_zip.writestr(entry, b"")
                     elif name in replacements:
-                        out_zip.writestr(entry, replacements[name])
+                        replacement = replacements[name]
+                        if isinstance(replacement, bytes):
+                            out_zip.writestr(entry, replacement)
+                        else:
+                            entry.file_size = replacement.size
+                            with replacement.path.open("rb") as incoming, out_zip.open(entry, "w") as outgoing:
+                                remaining = replacement.size
+                                while remaining:
+                                    chunk = incoming.read(min(CHUNK_SIZE, remaining))
+                                    _require(bool(chunk), f"Staged replacement was truncated: {name}")
+                                    outgoing.write(chunk)
+                                    remaining -= len(chunk)
+                                _require(not incoming.read(1), f"Staged replacement grew: {name}")
                     else:
                         with archive.open(info) as src_member, out_zip.open(entry, "w") as dst_member:
                             digest = sha256()
@@ -705,7 +738,7 @@ def validate_edit(
     report_dir: Path,
     phase: str,
     digest: str,
-    replacements: dict[str, bytes],
+    replacements: Mapping[str, bytes | _StagedMember],
     *,
     additions: dict[str, bytes] | None = None,
     removals: set[str] | None = None,

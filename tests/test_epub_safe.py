@@ -788,3 +788,26 @@ def test_central_directory_accepts_zip64(tmp_path, monkeypatch):
     make_bilingual_epub3(source)
     with epub_safe.checked_epub(source) as archive:
         assert "OPS/ch1.xhtml" in archive.namelist()
+
+
+@pytest.mark.parametrize("alteration", ["none", "truncate", "grow", "same_size"])
+def test_staged_replacements_preserve_exact_bytes(tmp_path, alteration):
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    make_bilingual_epub3(source)
+    member = "OPS/ch1.xhtml"
+    data = b"replacement"
+    staged = epub_safe._StagedMember.write(tmp_path / "staged", data)
+    if alteration == "truncate":
+        staged.path.write_bytes(data[:-1])
+    elif alteration == "grow":
+        staged.path.write_bytes(data + b"x")
+    elif alteration == "same_size":
+        staged.path.write_bytes(b"x" * len(data))
+    if alteration != "none":
+        with pytest.raises(ValueError, match="Staged replacement|Written archive members"):
+            epub_safe._replace_members(source, output, {member: staged})
+        assert not output.exists()
+    else:
+        epub_safe._replace_members(source, output, {member: staged})
+        with ZipFile(output) as archive:
+            assert archive.read(member) == data

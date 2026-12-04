@@ -527,3 +527,24 @@ def test_cli_reports_decompression_error(tmp_path, monkeypatch, capsys):
     captured = capsys.readouterr()
     assert not captured.out
     assert json.loads(captured.err) == {"error": "Invalid compressed EPUB data"}
+
+
+def test_migration_spills_changed_chapters_and_cleans_staging(tmp_path, monkeypatch):
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    make_multichapter_epub2(source)
+    monkeypatch.setattr("bookrefine.scripts.epub_migrate.MAX_RETAINED_XHTML_BYTES", 0)
+    paths = []
+
+    def inspect(_source, _output, _reports, _phase, _digest, replacements, **_kwargs):
+        for member, replacement in replacements.items():
+            if member.endswith(".xhtml"):
+                assert isinstance(replacement, epub_safe._StagedMember)
+                assert replacement.path.is_file()
+                assert replacement.size == replacement.path.stat().st_size
+                paths.append(replacement.path)
+        assert paths
+        return {}
+
+    monkeypatch.setattr(epub_safe, "validate_edit", inspect)
+    assert migrate_epub2(source, output, tmp_path / "reports") == {}
+    assert all(not path.exists() for path in paths)

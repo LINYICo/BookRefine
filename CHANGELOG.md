@@ -15,6 +15,7 @@
 
 ### Optimizations
 
+- Bound retained migration XHTML to 16 MiB and stream excess changed chapters from private temporary files with exact digest verification.
 - Iterate manifest and spine children directly and avoid formatting successful comparison diagnostics.
 - Share subprocess environment isolation directly and use one benchmark acceptance condition.
 - Collect reading-order layout metadata in one pass and omit selected fixed-layout pages from preview staging.

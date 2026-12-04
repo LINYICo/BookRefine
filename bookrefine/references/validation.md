@@ -49,7 +49,7 @@ Both command-line tools write error objects with an `error` field to standard er
 
 ## Safety helpers
 
-- `checked_epub()`: check ZIP paths, including conservative case and Unicode normalization conflicts, mimetype, compression, resource limits, and protection.
+- `checked_epub()`: preflight the ZIP or ZIP64 central directory (32 MiB and 50,000 entries), then check paths, mimetype, compression, expanded sizes, and protection. Reject case and Unicode normalization conflicts. Expanded data is limited to 256 MiB per member and 2 GiB per archive.
 - `read_xml_member()`, `parse_xml()`, and `single_package()`: read bounded XML, disable external resolution, and identify one declared OPF. Multi-rendition publications require manual review; automated fidelity checks reject them.
 - `replace_members()`: stage exact replacements, additions, and removals; verify member digests and reject identical edits.
 - `compare_epubs()`: compare member digests, reading order, normalized text, and links. Review skipped documents independently.

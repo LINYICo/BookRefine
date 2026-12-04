@@ -3,6 +3,7 @@ import posixpath
 from collections import Counter
 from copy import deepcopy
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from lxml import etree
 
@@ -28,6 +29,7 @@ from .epub_safe import (
 )
 
 MAX_MIGRATION_XML_BYTES = 256 * 1024**2
+MAX_RETAINED_XHTML_BYTES = 16 * 1024**2
 
 
 def _unused_name(stem: str, used: set[str], suffix: str = "") -> str:
@@ -197,8 +199,11 @@ def _migrate_document(
 def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path) -> dict:
     if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
         raise ValueError("Choose a readable source and an unused .epub destination")
-    replacements = {}
-    with epub_safe.checked_package(source, editing=True) as book:
+    replacements: dict[str, bytes | epub_safe._StagedMember] = {}
+    with (
+        TemporaryDirectory(prefix=".bookrefine-migration-", dir=output.parent) as folder,
+        epub_safe.checked_package(source, editing=True) as book,
+    ):
         source, archive, package, root, source_digest = book
         stream = archive.fp
         assert stream is not None
@@ -278,7 +283,7 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
         nav, labels, fragments = navigation(ncx, ncx_path, nav_path, documents, uid, language, guide)
         if len(nav) > epub_safe.LIMIT_XML:
             raise ValueError("Migration navigation exceeds the XML size limit")
-        output_bytes = 0
+        output_bytes = retained_bytes = 0
         for member, item in documents.items():
             raw = epub_safe.read_xml_member(archive, member)
             data = _migrate_document(
@@ -290,7 +295,11 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
             if output_bytes > MAX_MIGRATION_XML_BYTES:
                 raise ValueError("Migration XHTML output exceeds the cumulative size limit")
             if data != raw:
-                replacements[member] = data
+                if retained_bytes + len(data) <= MAX_RETAINED_XHTML_BYTES:
+                    replacements[member] = data
+                    retained_bytes += len(data)
+                else:
+                    replacements[member] = epub_safe._StagedMember.write(Path(folder) / str(len(replacements)), data)
             del raw, data
         migrate_metadata(root, metadata)
         root.set("version", "3.0")
@@ -306,13 +315,13 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
         if (updated_ncx := serialize(ncx)) not in (original_ncx, ncx_bytes):
             replacements[ncx_path] = updated_ncx
 
-    return epub_safe.validate_edit(
-        source,
-        output,
-        report_dir,
-        "migration",
-        source_digest,
-        replacements,
-        additions={nav_path: nav},
-        _source_identity=initial,
-    )
+        return epub_safe.validate_edit(
+            source,
+            output,
+            report_dir,
+            "migration",
+            source_digest,
+            replacements,
+            additions={nav_path: nav},
+            _source_identity=initial,
+        )
