@@ -2,8 +2,10 @@
 
 import os
 import platform
+import re
 import stat
 import subprocess
+import time
 from contextlib import suppress
 from functools import cache
 from hashlib import sha256
@@ -49,6 +51,36 @@ def _check_binary(binary: Path) -> Path:
     return binary
 
 
+def _check_cache() -> None:
+    info = CACHE.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("Native cache must be a private user-owned directory")
+
+
+def prune_native_cache(*, older_than_days: int = 30, keep_per_helper: int = 2) -> list[str]:
+    """Remove old cached helpers during explicit, idle maintenance."""
+    if older_than_days < 1 or keep_per_helper < 1:
+        raise ValueError("Cache retention limits must be positive")
+    if not CACHE.exists(follow_symlinks=False):
+        return []
+    _check_cache()
+    groups: dict[str, list[tuple[float, Path]]] = {}
+    for path in CACHE.iterdir():
+        match = re.fullmatch(r"(epub_preview|keychain)-[0-9a-f]{64}", path.name)
+        if match is None:
+            continue
+        _check_binary(path)
+        groups.setdefault(match.group(1), []).append((path.stat().st_mtime, path))
+    cutoff = time.time() - older_than_days * 86400
+    removed = []
+    for entries in groups.values():
+        for modified, path in sorted(entries, reverse=True)[keep_per_helper:]:
+            if modified < cutoff:
+                _check_binary(path).unlink()
+                removed.append(path.name)
+    return sorted(removed)
+
+
 def native_binary(source: Path) -> Path:
     if platform.system() != "Darwin" or int(platform.mac_ver()[0].split(".")[0]) < 26:
         raise ValueError("BookRefine requires macOS 26 or later")
@@ -56,9 +88,7 @@ def native_binary(source: Path) -> Path:
     code = source.read_bytes()
     fingerprint = sha256(code + toolchain).hexdigest()
     CACHE.mkdir(mode=0o700, exist_ok=True)
-    info = CACHE.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        raise ValueError("Native cache must be a private user-owned directory")
+    _check_cache()
     binary = CACHE / f"{source.stem}-{fingerprint}"
     if binary.exists(follow_symlinks=False):
         return _check_binary(binary)

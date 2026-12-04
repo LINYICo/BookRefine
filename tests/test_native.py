@@ -1,4 +1,6 @@
+import os
 import subprocess
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Barrier
@@ -146,3 +148,21 @@ def test_failed_native_build_leaves_no_cached_executable(source, toolchain):
     assert not list(native.CACHE.iterdir())
     toolchain.error = None
     assert native.native_binary(source).read_bytes() == source.read_bytes()
+
+def test_prune_native_cache_keeps_recent_helpers_and_unrelated_files(tmp_path, monkeypatch):
+    directory = tmp_path / "cache"
+    directory.mkdir(mode=0o700)
+    monkeypatch.setattr(native, "CACHE", directory)
+    now = time.time()
+    helpers = []
+    for index, days in enumerate((100, 90, 10)):
+        path = directory / f"epub_preview-{index:064x}"
+        path.write_bytes(b"helper")
+        path.chmod(0o700)
+        os.utime(path, (now - days * 86400, now - days * 86400))
+        helpers.append(path)
+    unrelated = directory / "unrelated"
+    unrelated.write_text("keep")
+    assert native.prune_native_cache() == [helpers[0].name]
+    assert not helpers[0].exists()
+    assert helpers[1].exists() and helpers[2].exists() and unrelated.exists()

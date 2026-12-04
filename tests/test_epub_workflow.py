@@ -288,6 +288,10 @@ def test_non_xhtml_spine_is_not_reported_as_complete(tmp_path, monkeypatch):
     assert len(result["checks"]) == 2
     assert result["status"] == "incomplete"
     assert result["unsupported_spine_ids"] == ["fig"]
+    assert result["coverage"]["scope"] == "explicit"
+    assert result["coverage"]["selected_members"] == ["OPS/ch1.xhtml"]
+    assert result["coverage"]["completed_measurements"] == 2
+    assert result["coverage"]["whole_book_layout_verified"] is False
 
 def test_migrate_then_edit_reuses_verified_epubcheck_result(tmp_path, monkeypatch, capsys):
     source = tmp_path / "source.epub"

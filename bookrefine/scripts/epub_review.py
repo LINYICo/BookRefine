@@ -38,10 +38,13 @@ PREVIEW_TYPES = RASTER_TYPES | {
 }
 
 
-def stage_members(archive: ZipFile, root: Path, types: dict[str, str]) -> list[str]:
+def stage_members(
+    archive: ZipFile, root: Path, types: dict[str, str], *, priority: list[str] | None = None
+) -> list[str]:
     skipped = []
     total = 0
-    for member in sorted(types):
+    ranks = {member: rank for rank, member in enumerate(priority or [])}
+    for member in sorted(types, key=lambda name: (ranks.get(name, len(ranks)), name)):
         info = archive.getinfo(member)
         if info.is_dir() or info.file_size > MAX_RESOURCE_BYTES or total + info.file_size > MAX_PREVIEW_BYTES:
             skipped.append(member)
@@ -147,15 +150,46 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         }
         ordered = [member for member in ordered if member != cover]
         default = [nav, ordered[0], ordered[len(ordered) // 2], ordered[-1]] if ordered else [nav]
+        available_ordered = [member for member in ordered if member in known and member not in fixed]
+        if available_ordered:
+            default.append(max(available_ordered, key=lambda name: archive.getinfo(name).file_size))
+        for feature in ("svg", "mathml"):
+            special = next(
+                (
+                    docs[item.identifier]
+                    for item in index.items
+                    if feature in item.properties
+                    and item.identifier in docs
+                    and docs[item.identifier] in available_ordered
+                ),
+                None,
+            )
+            if special is not None:
+                default.append(special)
         chosen = list(dict.fromkeys(members or [entry for entry in default if entry]))
         if not chosen or len(chosen) > MAX_LAYOUT_MEMBERS or not set(chosen) <= set(docs.values()):
             raise ValueError(f"Select up to {MAX_LAYOUT_MEMBERS} declared XHTML members")
         stage = Path(folder) / "epub"
         stage.mkdir()
         unavailable = sorted(files.keys() - known)
+        declared_raster = {member for member, kind in files.items() if kind in RASTER_TYPES}
         for member in unavailable:
             files.pop(member)
-        unavailable.extend(stage_members(archive, stage, files))
+        # Unselected XHTML pages are not rendering resources. Keep shared CSS,
+        # fonts, SVG, and raster images as conservative dependency candidates.
+        selected = set(chosen)
+        excluded = {
+            member for member, kind in files.items() if kind == "application/xhtml+xml" and member not in selected
+        }
+        for member in excluded:
+            files.pop(member)
+        priority = list(chosen)
+        priority.extend(
+            member for member in sorted(files) if files[member] not in RASTER_TYPES and member not in selected
+        )
+        if cover_image is not None:
+            priority.append(cover_image)
+        unavailable.extend(stage_members(archive, stage, files, priority=list(dict.fromkeys(priority))))
         raster = {member: fmt for member, fmt in files.items() if fmt in RASTER_TYPES}
         cover_members = [cover_image] if cover_image is not None and cover_image in raster else []
         image_reports = run_native("raster", stage, raster, *cover_members)
@@ -192,6 +226,23 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
     return {
         "status": status,
         "checks": checks,
+        "coverage": {
+            "scope": "explicit" if members else "sampled",
+            "selected_members": chosen,
+            "linear_xhtml_members": len(set(ordered)),
+            "unselected_linear_members": len(set(ordered) - set(chosen)),
+            "unstaged_unselected_xhtml": len(excluded),
+            "requested_measurements": len(VIEWPORT_WIDTHS) * len(chosen),
+            "completed_measurements": sum(not row.get("incomplete", False) for row in checks),
+            "fixed_layout_members": sorted(fixed),
+            "raster_members": len(declared_raster),
+            "raster_checked": len(image_reports),
+            "whole_book_layout_verified": False,
+            "limitations": [
+                "Sampled WebKit viewports do not reproduce Apple Books pagination.",
+                "CSS background images and other non-element resources are not exhaustively measured.",
+            ],
+        },
         "apple_books": "not_run",
         "cover_page": cover,
         "skipped_fixed_layout": skipped,
