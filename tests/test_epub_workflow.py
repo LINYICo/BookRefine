@@ -207,7 +207,7 @@ def test_layout_reports_fixed_page_and_pixel_limit(tmp_path):
 
 
 def test_native_report_does_not_use_framework_stdout(tmp_path, monkeypatch):
-    monkeypatch.setattr("bookrefine.scripts.epub_review.native_binary", lambda _: tmp_path / "preview")
+    monkeypatch.setattr("bookrefine.scripts.epub_native.native_binary", lambda _: tmp_path / "preview")
 
     def noisy_framework(argv, **options):
         assert options["stdout"] == subprocess.DEVNULL

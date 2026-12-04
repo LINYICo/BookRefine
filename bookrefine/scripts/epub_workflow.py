@@ -8,8 +8,9 @@ from zipfile import BadZipFile
 from lxml import etree
 
 from .cli_support import ArgumentParser, print_error
+from .epub_edit import METADATA_FIELDS, edit_metadata, replace_cover
 from .epub_migrate import migrate_epub2
-from .epub_review import check_layout, edit_metadata, replace_cover
+from .epub_review import check_layout
 from .epub_safe import CheckedPackage, checked_package, sha256_file
 
 
@@ -66,7 +67,7 @@ def main(argv=None):
         if name == "replace-cover":
             edit.add_argument("--image", type=Path, required=True)
         elif name == "metadata":
-            for field in ("title", "creator", "language", "publisher", "description", "date"):
+            for field in METADATA_FIELDS:
                 edit.add_argument(f"--{field}")
     layout = commands.add_parser("layout")
     layout.add_argument("source", type=Path)
@@ -89,7 +90,7 @@ def main(argv=None):
         else:
             fields = {
                 name: getattr(args, name)
-                for name in ("title", "creator", "language", "publisher", "description", "date")
+                for name in METADATA_FIELDS
                 if getattr(args, name) is not None
             }
             result = edit_book(

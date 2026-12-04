@@ -1,17 +1,13 @@
 """Deterministic safety, surgical ZIP replacement, fidelity checks, and EPUBCheck diff helpers."""
 
-import json
 import os
 import posixpath
 import re
-import signal
 import stat
 import struct
-import subprocess
 from bisect import bisect_left
-from collections import Counter
-from collections.abc import Generator, Iterator
-from contextlib import contextmanager, suppress
+from collections.abc import Generator
+from contextlib import contextmanager
 from copy import copy
 from datetime import UTC, datetime
 from hashlib import file_digest, sha256
@@ -25,8 +21,10 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile
 
 from lxml import etree
 
-from .epub_paths import check_portable_paths
-from .process_support import process_environment
+from .epub_paths import _ensure_distinct_destination, _require, check_portable_paths
+from .epub_text import _hash_reading_text
+from .epubcheck import Diagnostics, assert_no_new_diagnostics
+from .epubcheck import run_epubcheck as _run_epubcheck
 
 CONTAINER = "META-INF/container.xml"
 MEDIA_TYPE = b"application/epub+zip"
@@ -39,7 +37,6 @@ XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
 SVG = "http://www.w3.org/2000/svg"
 MATHML = "http://www.w3.org/1998/Math/MathML"
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
-XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 PROTECTION = frozenset({"META-INF/encryption.xml", "META-INF/rights.xml", "META-INF/signatures.xml"})
 LIMIT_MEMBER = 256 * 1024**2
 LIMIT_TOTAL = 2 * 1024**3
@@ -49,71 +46,9 @@ EPUBCHECK_TIMEOUT = 180
 CHUNK_SIZE = 1024**2
 EPUB_COMPRESSION_LEVEL = 3
 
-_BLOCK_TAGS = frozenset(
-    {
-        "address",
-        "article",
-        "aside",
-        "blockquote",
-        "br",
-        "dd",
-        "div",
-        "dl",
-        "dt",
-        "figcaption",
-        "figure",
-        "footer",
-        "h1",
-        "h2",
-        "h3",
-        "h4",
-        "h5",
-        "h6",
-        "header",
-        "hr",
-        "li",
-        "main",
-        "nav",
-        "ol",
-        "p",
-        "pre",
-        "section",
-        "table",
-        "td",
-        "th",
-        "tr",
-        "ul",
-    }
-)
-_PREFORMATTED_TAGS = frozenset({"pre", "code", "textarea"})
-
-
 class ArchiveFingerprint(NamedTuple):
     digest: str
     members: dict[str, str]
-
-
-class Diagnostics(NamedTuple):
-    version: str
-    has_errors: bool
-    occurrences: Counter
-
-
-def _require(condition: bool, message: str) -> None:
-    if not condition:
-        raise ValueError(message)
-
-
-def _ensure_distinct_destination(source: Path, destination: Path, label: str) -> None:
-    """Reject any output, report, or log path that resolves or links to the source file."""
-    src_resolved = source.resolve()
-    dst_resolved = destination.resolve()
-    _require(dst_resolved != src_resolved, f"{label} path must not overwrite the source EPUB: {destination}")
-    if destination.exists():
-        _require(
-            not os.path.samefile(source, destination),
-            f"{label} path refers to the same file as the source EPUB: {destination}",
-        )
 
 
 def parse_xml(data: bytes) -> etree._ElementTree:
@@ -351,52 +286,6 @@ def image_reference(node: etree._Element) -> str | None:
     if node.tag == tag(SVG, "image"):
         return node.get(XLINK_HREF) or node.get("href")
     return None
-
-
-def _iter_reading_text(element: etree._Element, preserve_ws: bool = False) -> Iterator[tuple[str, bool]]:
-    """Yield text and its whitespace mode while preserving block boundaries."""
-    _require(not isinstance(element, etree._Entity), "Unresolved entity prevents reading-text comparison")
-    if not isinstance(element.tag, str):
-        return
-    local = etree.QName(element).localname.lower()
-    is_block = local in _BLOCK_TAGS
-    is_pre = preserve_ws or local in _PREFORMATTED_TAGS or element.get(XML_SPACE) == "preserve"
-
-    if is_block:
-        yield "\n", False
-    if element.text:
-        text = element.text if is_pre else re.sub(r"[ \t\r\n]+", " ", element.text)
-        yield text, is_pre
-    for child in element:
-        yield from _iter_reading_text(child, preserve_ws=is_pre)
-        if child.tail:
-            tail = child.tail if is_pre else re.sub(r"[ \t\r\n]+", " ", child.tail)
-            yield tail, is_pre
-    if is_block:
-        yield "\n", False
-
-
-def _hash_reading_text(body: etree._Element) -> str:
-    parts: list[str] = []
-    buf: list[str] = []
-
-    def _flush_normal() -> None:
-        if not buf:
-            return
-        for line in "".join(buf).split("\n"):
-            stripped = line.strip(" ")
-            if stripped:
-                parts.append(stripped)
-        buf.clear()
-
-    for text, is_pre in _iter_reading_text(body):
-        if is_pre:
-            _flush_normal()
-            parts.append(f"\x1f{text}\x1f")
-        else:
-            buf.append(text)
-    _flush_normal()
-    return sha256("\n".join(parts).encode("utf-8")).hexdigest()
 
 
 def package_paths(archive: ZipFile) -> list[str]:
@@ -669,9 +558,10 @@ def compare_epubs(
     if preserve_spine:
         report["spine_unchanged"] = src_spine == cand_spine
         _require(report["spine_unchanged"], "Reading order or page progression changed")
+    if preserve_text or preserve_links:
+        report["skipped_reading_docs"] = sorted(set(src_skipped) | set(cand_skipped))
     if preserve_text:
         report["inspected_reading_docs"] = sorted(src_text.keys() | cand_text.keys())
-        report["skipped_reading_docs"] = sorted(set(src_skipped) | set(cand_skipped))
         _require(
             bool(src_text) and bool(cand_text),
             "No inspectable spine XHTML reading documents found for text fidelity check",
@@ -704,126 +594,7 @@ def compare_epubs(
 
 
 def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Diagnostics:
-    """Run official EPUBCheck without overwriting inputs or existing files; publish report only when complete."""
-    _require(book.is_file(), f"EPUB file does not exist: {book}")
-    log_path = report.with_suffix(".log")
-    _ensure_distinct_destination(book, report, "EPUBCheck report")
-    _ensure_distinct_destination(book, log_path, "EPUBCheck log")
-    _require(report.resolve() != log_path.resolve(), f"EPUBCheck report and log paths must be distinct: {report}")
-    _require(not report.exists(follow_symlinks=False), f"EPUBCheck report already exists: {report}")
-    _require(not log_path.exists(follow_symlinks=False), f"EPUBCheck log already exists: {log_path}")
-
-    book_resolved = book.resolve()
-    cwd = Path.cwd()
-    relative_book = book_resolved.relative_to(cwd).as_posix() if book_resolved.is_relative_to(cwd) else None
-    container_paths = {str(book_resolved), unquote(book_resolved.as_uri())}
-    report.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(prefix=".bookrefine-check-", dir=report.parent) as tmp:
-        fresh = Path(tmp) / "result.json"
-        with log_path.open("xb") as log_handle:
-            try:
-                proc = subprocess.Popen(
-                    [
-                        "/bin/sh",
-                        "-c",
-                        'ulimit -f "$1" || exit 125; shift; exec "$@"',
-                        "epubcheck",
-                        str(LIMIT_CHECK_OUTPUT // 1024),
-                        executable,
-                        "--maxOfEachMessage",
-                        "unlimited",
-                        "--json",
-                        str(fresh),
-                        str(book_resolved),
-                    ],
-                    stdout=log_handle,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                    env=process_environment(),
-                )
-            except OSError as exc:
-                raise ValueError(f"Could not start EPUBCheck for {book}") from exc
-            with proc:
-                try:
-                    status = proc.wait(timeout=EPUBCHECK_TIMEOUT)
-                except subprocess.TimeoutExpired:
-                    status = None
-                finally:
-                    with suppress(ProcessLookupError):
-                        os.killpg(proc.pid, signal.SIGKILL)
-                    proc.wait()
-            capped = (
-                status == -signal.SIGXFSZ
-                or os.fstat(log_handle.fileno()).st_size >= LIMIT_CHECK_OUTPUT
-                or (fresh.is_file() and fresh.stat().st_size >= LIMIT_CHECK_OUTPUT)
-            )
-        exceeded = f"EPUBCheck log or JSON report reached the file size limit for {book}"
-        _require(not capped, exceeded)
-        _require(status is not None, f"EPUBCheck timed out for {book}; see {log_path}")
-        _require(status != 125, f"Could not apply EPUBCheck file size limits for {book}")
-        _require(status in {0, 1} and fresh.is_file(), f"EPUBCheck did not complete for {book}")
-        with fresh.open("rb") as handle:
-            raw = handle.read(LIMIT_CHECK_OUTPUT + 1)
-        _require(len(raw) < LIMIT_CHECK_OUTPUT, exceeded)
-        try:
-            data = json.loads(raw)
-        except ValueError, RecursionError:
-            raise ValueError(f"Invalid EPUBCheck JSON report for {book}") from None
-
-        invalid = f"Invalid EPUBCheck report structure for {book}; see {log_path}"
-        _require(isinstance(data, dict), invalid)
-        checker, messages = data.get("checker"), data.get("messages")
-        _require(isinstance(checker, dict) and isinstance(messages, list), invalid)
-        path, version = checker.get("path"), checker.get("checkerVersion")
-        _require(isinstance(path, str) and bool(path) and "\0" not in path, invalid)
-        _require(isinstance(version, str) and bool(version.strip()), invalid)
-        try:
-            reported_book = Path(path).resolve()
-        except OSError:
-            raise ValueError(invalid) from None
-        _require(reported_book == book_resolved, f"Unexpected EPUBCheck identity for {book}")
-
-        severity_keys = {"FATAL": "nFatal", "ERROR": "nError", "WARNING": "nWarning"}
-        _require(all(type(checker.get(key)) is int and checker[key] >= 0 for key in severity_keys.values()), invalid)
-        groups: Counter = Counter()
-        counts: Counter = Counter()
-        for entry in messages:
-            _require(isinstance(entry, dict) and isinstance(entry.get("severity"), str), invalid)
-            severity = entry["severity"].upper()
-            _require(severity in severity_keys or severity in {"INFO", "USAGE", "SUPPRESSED"}, invalid)
-            if severity not in severity_keys:
-                continue
-            message_id, message = entry.get("ID"), entry.get("message")
-            locations, additional = entry.get("locations"), entry.get("additionalLocations", 0)
-            _require(isinstance(message_id, str) and isinstance(message, str) and isinstance(locations, list), invalid)
-            _require(type(additional) is int and additional >= 0, invalid)
-            _require(additional == 0, f"Truncated EPUBCheck report for {book}")
-            groups[severity] += 1
-            for loc in locations or [{}]:
-                _require(isinstance(loc, dict), invalid)
-                path, context = loc.get("path"), loc.get("context")
-                _require(all(value is None or isinstance(value, str) for value in (path, context)), invalid)
-                if path is not None:
-                    decoded = unquote(path)
-                    if decoded in container_paths or (
-                        decoded.startswith("./") and posixpath.normpath(decoded) == relative_book
-                    ):
-                        path = "<container>"
-                counts[(severity, message_id, message, path, context)] += 1
-        _require(
-            all(groups[s] == checker[k] for s, k in severity_keys.items()), f"Incomplete EPUBCheck report for {book}"
-        )
-        failed = bool(groups["FATAL"] or groups["ERROR"])
-        _require(status == int(failed), "Unexpected EPUBCheck exit status")
-        os.link(fresh, report)
-    return Diagnostics(version, failed, counts)
-
-
-def assert_no_new_diagnostics(before: Diagnostics, after: Diagnostics) -> None:
-    """Reject any new EPUBCheck errors, warnings, or additional occurrences of existing diagnostics."""
-    _require(before.version == after.version, "EPUBCheck version changed between runs")
-    added = after.occurrences - before.occurrences
-    _require(not added, f"New EPUBCheck diagnostics introduced: {len(added)} item(s)")
+    return _run_epubcheck(book, report, executable, max_output=LIMIT_CHECK_OUTPUT, timeout=EPUBCHECK_TIMEOUT)
 
 
 def validate_edit(

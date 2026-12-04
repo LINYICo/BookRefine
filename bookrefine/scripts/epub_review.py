@@ -1,15 +1,15 @@
-import json
-import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Literal, NotRequired, TypedDict, cast, overload
 from zipfile import ZipFile
 
 from lxml import etree
 
 from . import epub_safe
+from .epub_edit import edit_metadata as edit_metadata
+from .epub_edit import replace_cover as replace_cover
+from .epub_native import MAX_RESOURCE_BYTES, VIEWPORT_WIDTHS, run_native
+from .epub_native import validate_native_report as validate_native_report
 from .epub_safe import (
-    DC,
     EPUB,
     OPF,
     XHTML,
@@ -18,18 +18,10 @@ from .epub_safe import (
     local_reference,
     local_target,
     required,
-    serialize,
-    set_modified,
     tag,
 )
-from .native import native_binary, native_environment
 
-PREVIEW_PROTOCOL_VERSION = 1
-VIEWPORT_WIDTHS = (390, 900)
-VIEWPORT_HEIGHT = 780
 MAX_LAYOUT_MEMBERS = 12
-MAX_RESOURCE_BYTES = 16 * 1024**2
-MAX_REPORT_BYTES = 16 * 1024**2
 MAX_PREVIEW_BYTES = 256 * 1024**2
 RASTER_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 PREVIEW_TYPES = RASTER_TYPES | {
@@ -43,103 +35,6 @@ PREVIEW_TYPES = RASTER_TYPES | {
     "application/font-sfnt",
     "application/vnd.ms-opentype",
 }
-
-
-def replace_cover(
-    source: Path | CheckedPackage,
-    output: Path,
-    report_dir: Path,
-    image: Path,
-    *,
-    allow_existing_diagnostics: bool = False,
-) -> dict:
-    if not image.is_file():
-        raise ValueError("Supply a user-selected local cover image")
-    with image.open("rb") as stream:
-        data = stream.read(MAX_RESOURCE_BYTES + 1)
-    if len(data) > MAX_RESOURCE_BYTES:
-        raise ValueError("Image exceeds the safe input size limit")
-    if data.startswith(b"\x89PNG\r\n\x1a\n"):
-        mime = "image/png"
-    elif data.startswith(b"\xff\xd8\xff"):
-        mime = "image/jpeg"
-    else:
-        raise ValueError("Supply a JPEG or PNG cover")
-    with TemporaryDirectory(prefix="bookrefine-cover-") as folder:
-        stage = Path(folder)
-        (stage / "cover").write_bytes(data)
-        result = run_native("raster", stage, {"cover": mime}, "cover")[0]
-        if result.get("status") != "ok" or result.get("frame_count") != 1:
-            raise ValueError("Cover decoding failed or image exceeds safe decoding limits")
-    with epub_safe.checked_package(source, editing=True) as book:
-        source, archive, package, root, digest = book
-        assert digest is not None
-        if root.get("version") != "3.0":
-            raise ValueError("Migrate to EPUB 3 before editing")
-        metadata = required(root, tag(OPF, "metadata"))
-        manifest = required(root, tag(OPF, "manifest"))
-        covers = [item for item in manifest if "cover-image" in item.get("properties", "").split()]
-        if len(covers) != 1:
-            raise ValueError("Confirm the intended embedded cover before replacement")
-        member, _ = local_target(package, covers[0].get("href", ""))
-        if covers[0].get("media-type") != mime:
-            raise ValueError("Supply an image matching the existing cover media type")
-        if archive.getinfo(member).file_size == len(data) and data == archive.read(member):
-            return {"action": "keep"}
-        set_modified(metadata)
-        replacements = {member: data}
-        updated_package = serialize(root)
-        if archive.read(package) != updated_package:
-            replacements[package] = updated_package
-    result = epub_safe.validate_edit(
-        source, output, report_dir, "cover", digest, replacements, allow_existing_diagnostics=allow_existing_diagnostics
-    )
-    return {"action": "replace", "output": str(output), "residual_diagnostics": result["residual_diagnostics"]}
-
-
-def edit_metadata(
-    source: Path | CheckedPackage,
-    output: Path,
-    report_dir: Path,
-    fields: dict[str, str],
-    *,
-    allow_existing_diagnostics: bool = False,
-) -> dict:
-    allowed = {"title", "creator", "language", "publisher", "description", "date"}
-    if not fields or not fields.keys() <= allowed or any(not value.strip() for value in fields.values()):
-        raise ValueError("Supply verified, nonempty metadata fields")
-    with epub_safe.checked_package(source, editing=True) as book:
-        source, archive, package, root, digest = book
-        assert digest is not None
-        if root.get("version") != "3.0":
-            raise ValueError("Migrate to EPUB 3 before editing")
-        metadata = required(root, tag(OPF, "metadata"))
-        changed = False
-        for name, value in fields.items():
-            nodes = metadata.findall(tag(DC, name))
-            if len(nodes) > 1:
-                raise ValueError(f"Multiple dc:{name} entries require an explicit scope")
-            if nodes and nodes[0].text == value:
-                continue
-            node = nodes[0] if nodes else etree.SubElement(metadata, tag(DC, name))
-            if len(node):
-                raise ValueError(f"Review complex dc:{name} content before editing")
-            node.text = value
-            changed = True
-        if not changed:
-            return {"action": "keep"}
-        set_modified(metadata)
-        replacements = {package: serialize(root)}
-    result = epub_safe.validate_edit(
-        source,
-        output,
-        report_dir,
-        "metadata",
-        digest,
-        replacements,
-        allow_existing_diagnostics=allow_existing_diagnostics,
-    )
-    return {"action": "edit", "output": str(output), "residual_diagnostics": result["residual_diagnostics"]}
 
 
 def stage_members(archive: ZipFile, root: Path, types: dict[str, str]) -> list[str]:
@@ -159,135 +54,6 @@ def stage_members(archive: ZipFile, root: Path, types: dict[str, str]) -> list[s
     for member in skipped:
         types.pop(member)
     return skipped
-
-
-class RasterReport(TypedDict):
-    member: str
-    status: Literal["ok", "invalid_image", "image_limit"]
-    dimensions: NotRequired[list[int]]
-    frame_count: NotRequired[int]
-
-
-class ImageMeasurement(TypedDict):
-    loaded: bool
-    width: int
-    height: int
-
-
-class LayoutReport(TypedDict):
-    member: str
-    width: int
-    incomplete: NotRequired[bool]
-    viewport_width: NotRequired[int]
-    content_width: NotRequired[int]
-    viewport_height: NotRequired[int]
-    content_height: NotRequired[int]
-    viewport_escapes: NotRequired[bool]
-    images: NotRequired[list[ImageMeasurement]]
-    overflow: NotRequired[bool]
-    missing_images: NotRequired[int]
-
-
-def valid_size(value: object) -> bool:
-    return type(value) is int and value >= 0
-
-
-def validate_native_report(mode: str, records: object, types: dict[str, str], members: tuple[str, ...]) -> None:
-    if not isinstance(records, list) or any(not isinstance(row, dict) for row in records):
-        raise ValueError("Native EPUB report must contain an array of result objects")
-    if mode == "raster":
-        if (
-            len(records) != len(types)
-            or any(not isinstance(row.get("member"), str) for row in records)
-            or {row["member"] for row in records} != set(types)
-        ):
-            raise ValueError("Native image report does not match the requested resources")
-        for row in records:
-            if row.get("status") not in ("ok", "invalid_image", "image_limit"):
-                raise ValueError("Invalid native image status")
-            if row["status"] == "ok":
-                dimensions = row.get("dimensions")
-                count = row.get("frame_count")
-                if (
-                    not isinstance(dimensions, list)
-                    or len(dimensions) != 2
-                    or not all(type(v) is int and v > 0 for v in dimensions)
-                    or type(count) is not int
-                    or not 1 <= count <= 60
-                ):
-                    raise ValueError("Invalid native image measurement")
-        return
-    expected = [(member, width) for member in members for width in VIEWPORT_WIDTHS]
-    if [(row.get("member"), row.get("width")) for row in records] != expected:
-        raise ValueError("Native layout report does not match the requested pages")
-    for row in records:
-        if "incomplete" in row and type(row["incomplete"]) is not bool:
-            raise ValueError("Invalid native layout status")
-        if row.get("incomplete") is True:
-            continue
-        if (
-            not all(
-                valid_size(row.get(key))
-                for key in ("viewport_width", "content_width", "viewport_height", "content_height")
-            )
-            or row["viewport_width"] == 0
-            or row["viewport_height"] != VIEWPORT_HEIGHT
-            or row["viewport_width"] > row["width"]
-            or type(row.get("viewport_escapes")) is not bool
-            or not isinstance(row.get("images"), list)
-            or len(row["images"]) > 512
-            or any(
-                not isinstance(image, dict)
-                or type(image.get("loaded")) is not bool
-                or not valid_size(image.get("width"))
-                or not valid_size(image.get("height"))
-                for image in row["images"]
-            )
-        ):
-            raise ValueError("Invalid native layout measurement")
-
-
-@overload
-def run_native(mode: Literal["raster"], stage: Path, types: dict[str, str], *members: str) -> list[RasterReport]: ...
-
-
-@overload
-def run_native(mode: Literal["layout"], stage: Path, types: dict[str, str], *members: str) -> list[LayoutReport]: ...
-
-
-def run_native(
-    mode: Literal["raster", "layout"], stage: Path, types: dict[str, str], *members: str
-) -> list[RasterReport] | list[LayoutReport]:
-    if not types:
-        return []
-    script = Path(__file__).with_name("epub_preview.swift")
-    with TemporaryDirectory(prefix="bookrefine-native-") as folder:
-        manifest = Path(folder) / "request.json"
-        report = Path(folder) / "result.json"
-        request = {"version": PREVIEW_PROTOCOL_VERSION, "mode": mode, "types": types, "members": members}
-        if mode == "layout":
-            request["viewport"] = {"widths": VIEWPORT_WIDTHS, "height": VIEWPORT_HEIGHT}
-        manifest.write_text(json.dumps(request), encoding="utf-8")
-        try:
-            subprocess.run(
-                [str(native_binary(script)), str(stage), str(manifest), str(report)],
-                check=True,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL,
-                env=native_environment(),
-                timeout=240,
-            )
-            with report.open("rb") as result:
-                data = result.read(MAX_REPORT_BYTES + 1)
-            if len(data) > MAX_REPORT_BYTES:
-                raise ValueError("Native EPUB report exceeds the size limit")
-            records = json.loads(data)
-            validate_native_report(mode, records, types, members)
-            return cast("list[RasterReport] | list[LayoutReport]", records)
-        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
-            raise ValueError(
-                "Native checks did not complete. Verify the macOS Swift toolchain and input files."
-            ) from error
 
 
 def identify_cover(

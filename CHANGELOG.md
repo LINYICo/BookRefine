@@ -4,6 +4,7 @@
 
 ### Improvements
 
+- Separate EPUBCheck, reading-text fingerprints, metadata and cover edits, and the native preview protocol into focused modules. Preserve existing workflow entry points.
 - Support explicitly authorized EPUB member removals through the shared staging and validation helpers, with separate fidelity checks for structural edits.
 
 ### Security
