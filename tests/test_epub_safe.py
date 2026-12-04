@@ -830,3 +830,26 @@ def test_checked_package_rejects_stale_snapshot(tmp_path):
         with pytest.raises(ValueError, match="changed after package inspection"):
             with epub_safe.checked_package(book, editing=True):
                 pytest.fail("Unexpected reuse of stale package")
+
+
+@pytest.mark.parametrize(
+    ("element", "attribute"),
+    [("a", "href"), ("img", "src"), ("img", "srcset"), ("video", "poster")],
+)
+def test_reading_links_preserve_base_scope_and_empty_references(element, attribute):
+    from bookrefine.scripts.epub_text import _hash_reading_links
+
+    def fingerprint(content):
+        doc = epub_safe.parse_xml(
+            f'<html xmlns="{epub_safe.XHTML}"><head/><body>{content}</body></html>'.encode()
+        ).getroot()
+        return _hash_reading_links(epub_safe.required(doc, epub_safe.tag(epub_safe.XHTML, "body")))
+
+    reference = f'<{element} {attribute}="resource"/>'
+    before = f'<div xml:base="other/">{reference}</div>'
+    moved_base = f'<div xml:base="other/"/><div>{reference}</div>'
+    wrapped = f'<div xml:base="other/"><span>{reference}</span></div>'
+    assert fingerprint(before) != fingerprint(moved_base)
+    assert fingerprint(before) == fingerprint(wrapped)
+    assert fingerprint(f'<{element} {attribute}=""/>') != fingerprint(f"<{element}/>")
+    assert fingerprint(f'<{element} id=""/>') == fingerprint(f"<{element}/>")

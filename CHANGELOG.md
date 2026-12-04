@@ -41,6 +41,7 @@
 
 ### Fixes
 
+- Preserve inherited XML base scopes and distinguish empty resource references from absent attributes in reading-link comparisons.
 - Preserve the original inspected file identity across shared package consumers and repair the optional Keychain test's environment helper reference.
 - Bound ZIP and ZIP64 central directory size and actual entry count before allocating member indexes.
 - Reject ambiguous package sections and report decompression failures through the CLI error contract.

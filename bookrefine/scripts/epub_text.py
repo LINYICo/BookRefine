@@ -10,18 +10,17 @@ from lxml import etree
 from .epub_paths import _require
 
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+_IDENTIFIER_ATTRIBUTES = frozenset({"id", "{http://www.w3.org/XML/1998/namespace}id"})
 _LINK_ATTRIBUTES = frozenset(
     {
-        "id",
         "href",
         "src",
         "srcset",
         "poster",
         "{http://www.w3.org/1999/xlink}href",
-        "{http://www.w3.org/XML/1998/namespace}id",
         "{http://www.w3.org/XML/1998/namespace}base",
     }
-)
+) | _IDENTIFIER_ATTRIBUTES
 _XHTML_BASE = "{http://www.w3.org/1999/xhtml}base"
 _XHTML_HEAD = "{http://www.w3.org/1999/xhtml}head"
 _XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
@@ -124,7 +123,14 @@ def _hash_reading_links(body: etree._Element) -> str:
     digest = sha256()
 
     def record(element: etree._Element, attribute: str, value: str) -> None:
-        encoded = json.dumps([element.tag, attribute, value], ensure_ascii=True, separators=(",", ":"))
+        bases = ()
+        if attribute not in _IDENTIFIER_ATTRIBUTES and attribute != _XML_BASE:
+            bases = tuple(
+                base
+                for ancestor in (element, *element.iterancestors())
+                if (base := ancestor.get(_XML_BASE)) is not None
+            )
+        encoded = json.dumps([element.tag, attribute, value, bases], ensure_ascii=True, separators=(",", ":"))
         digest.update(encoded.encode("ascii"))
         digest.update(b"\n")
 
@@ -146,6 +152,6 @@ def _hash_reading_links(body: etree._Element) -> str:
             continue
         for attribute in sorted(_LINK_ATTRIBUTES.intersection(element.attrib)):
             value = element.get(attribute)
-            if value or (attribute == _XML_BASE and value is not None):
+            if value is not None and (value or attribute not in _IDENTIFIER_ATTRIBUTES):
                 record(element, attribute, value)
     return digest.hexdigest()
