@@ -7,6 +7,7 @@ from lxml import etree
 
 from . import epub_safe
 from .epub_native import MAX_RESOURCE_BYTES, run_native
+from .epub_package import PackageIndex
 from .epub_safe import DC, OPF, CheckedPackage, local_target, required, serialize, set_modified, tag
 
 METADATA_FIELDS = ("title", "creator", "language", "publisher", "description", "date")
@@ -44,12 +45,11 @@ def replace_cover(
         if root.get("version") != "3.0":
             raise ValueError("Migrate to EPUB 3 before editing")
         metadata = required(root, tag(OPF, "metadata"))
-        manifest = required(root, tag(OPF, "manifest"))
-        covers = [item for item in manifest if "cover-image" in item.get("properties", "").split()]
+        covers = PackageIndex(root).with_property("cover-image")
         if len(covers) != 1:
             raise ValueError("Confirm the intended embedded cover before replacement")
-        member, _ = local_target(package, covers[0].get("href", ""))
-        if covers[0].get("media-type") != mime:
+        member, _ = local_target(package, covers[0].href)
+        if covers[0].media_type != mime:
             raise ValueError("Supply an image matching the existing cover media type")
         if archive.getinfo(member).file_size == len(data) and data == archive.read(member):
             return {"action": "keep"}

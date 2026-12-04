@@ -23,6 +23,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile
 
 from lxml import etree
 
+from .epub_package import OPF, PackageIndex
 from .epub_paths import _ensure_distinct_destination, _require, check_portable_paths
 from .epub_text import _hash_reading_text
 from .epubcheck import Diagnostics, assert_no_new_diagnostics
@@ -30,7 +31,6 @@ from .epubcheck import run_epubcheck as _run_epubcheck
 
 CONTAINER = "META-INF/container.xml"
 MEDIA_TYPE = b"application/epub+zip"
-OPF = "http://www.idpf.org/2007/opf"
 XHTML = "http://www.w3.org/1999/xhtml"
 DC = "http://purl.org/dc/elements/1.1/"
 NCX = "http://www.daisy.org/z3986/2005/ncx/"
@@ -317,24 +317,20 @@ def _spine_and_docs(
     for pkg in rootfiles:
         _require(pkg in names and not pkg.endswith("/"), f"Missing OPF package: {pkg}")
         root = parse_xml(read_xml_member(archive, pkg)).getroot()
-        manifest = root.findall(f"{{{OPF}}}manifest/{{{OPF}}}item")
+        index = PackageIndex(root)
         id_to_member: dict[str, str | None] = {}
         xhtml_docs: set[str] = set()
         nav_docs: set[str] = set()
-        for item in manifest:
-            target = local_reference(pkg, item.get("href", ""))
+        for item in index.items:
+            target = local_reference(pkg, item.href)
             member = target[0] if target else None
-            if item_id := item.get("id"):
-                _require(item_id not in id_to_member, f"Duplicate OPF manifest id: {item_id!r}")
-                id_to_member[item_id] = member
-            if member and item.get("media-type") == "application/xhtml+xml":
+            id_to_member[item.identifier] = member
+            if member and item.media_type == "application/xhtml+xml":
                 xhtml_docs.add(member)
-                if "nav" in item.get("properties", "").split():
+                if "nav" in item.properties:
                     nav_docs.add(member)
-        spine = root.find(f"{{{OPF}}}spine")
-        if spine is None:
-            raise ValueError(f"Missing spine in OPF package: {pkg}")
-        itemrefs = spine.findall(f"{{{OPF}}}itemref")
+        spine = index.spine
+        itemrefs = index.refs
         _require(bool(itemrefs), f"Empty spine in OPF package: {pkg}")
         seq = []
         for ref in itemrefs:

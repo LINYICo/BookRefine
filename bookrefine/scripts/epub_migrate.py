@@ -1,10 +1,12 @@
 import posixpath
+from collections import Counter
 from hashlib import sha256
 from pathlib import Path
 
 from lxml import etree
 
 from . import epub_safe
+from .epub_package import PackageIndex
 from .epub_safe import (
     DC,
     EPUB,
@@ -22,6 +24,9 @@ from .epub_safe import (
     set_modified,
     tag,
 )
+
+
+MAX_MIGRATION_XML_BYTES = 256 * 1024**2
 
 
 def migrate_metadata(root: etree._Element, metadata: etree._Element) -> None:
@@ -76,13 +81,14 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
     identity.set("content", uid)
     labels = {}
     order = {}
+    fragments: dict[str, set[str]] = {}
 
     def checked_target(base, href):
         member, fragment = local_target(base, href)
         if member not in documents:
             raise ValueError(f"Navigation target is not an XHTML member: {member}")
-        if fragment and len(documents[member].xpath("//*[@id=$fragment]", fragment=fragment)) != 1:
-            raise ValueError(f"Missing or ambiguous navigation fragment: {member}#{fragment}")
+        if fragment:
+            fragments.setdefault(member, set()).add(fragment)
         return member, fragment
 
     def add_points(source, parent):
@@ -129,7 +135,7 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
             etree.SubElement(
                 li, tag(XHTML, "a"), {tag(EPUB, "type"): role, "href": relative_target(nav_path, target)}
             ).text = label
-    return serialize(root, html=True), labels
+    return serialize(root, html=True), labels, fragments
 
 
 def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path) -> dict:
@@ -153,11 +159,11 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
         uid = identifier[0].text or "" if len(identifier) == 1 and root.get("unique-identifier") else ""
         if not all(value.strip() for value in (title, language, uid)):
             raise ValueError("Missing publication title, language, or identifier")
-        manifest = required(root, tag(OPF, "manifest"))
-        spine = required(root, tag(OPF, "spine"))
-        items = manifest.findall(tag(OPF, "item"))
-        by_id = {item.get("id"): item for item in items}
-        if len(by_id) != len(items) or not spine.get("toc") or spine.get("toc") not in by_id:
+        index = PackageIndex(root)
+        manifest = index.manifest
+        spine = index.spine
+        by_id = {item.identifier: item.element for item in index.items}
+        if not spine.get("toc") or spine.get("toc") not in by_id:
             raise ValueError("Missing or ambiguous NCX manifest item")
         ncx_item = by_id[spine.get("toc")]
         ncx_path, _ = local_target(package, ncx_item.get("href", ""))
@@ -195,19 +201,30 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
                 raise ValueError("Review legacy tours before migrating this book")
             root.remove(tours)
 
-        documents = {}
-        original_documents = {}
-        for item in items:
-            media = item.get("media-type")
-            if media != "application/xhtml+xml":
-                continue
-            member, _ = local_target(package, item.get("href", ""))
+        documents = {
+            local_target(package, item.href)[0]: item.element
+            for item in index.items
+            if item.media_type == "application/xhtml+xml"
+        }
+        if len(documents) != sum(item.media_type == "application/xhtml+xml" for item in index.items):
+            raise ValueError("Duplicate XHTML manifest resource requires review")
+        nav, labels, fragments = navigation(ncx, ncx_path, nav_path, documents, uid, language, guide)
+        input_bytes = 0
+        output_bytes = 0
+        for member, item in documents.items():
             raw = epub_safe.read_xml_member(archive, member)
-            original_documents[member] = sha256(raw).digest()
+            input_bytes += len(raw)
+            if input_bytes > MAX_MIGRATION_XML_BYTES:
+                raise ValueError("Migration XHTML input exceeds the cumulative size limit")
+            original_digest = sha256(raw).digest()
             doc = epub_safe.parse_legacy_xhtml(raw).getroot()
             if doc.tag != tag(XHTML, "html") or any(isinstance(node, etree._Entity) for node in doc.iter()):
                 raise ValueError(f"Review unsupported XHTML markup or entity: {member}")
-            documents[member] = doc
+            if needed := fragments.get(member):
+                counts = Counter(element.get("id") for element in doc.iter() if element.get("id") in needed)
+                for fragment in needed:
+                    if counts[fragment] != 1:
+                        raise ValueError(f"Missing or ambiguous navigation fragment: {member}#{fragment}")
             for element in doc.xpath("//*[@id='']"):
                 del element.attrib["id"]
             properties = set(item.get("properties", "").split())
@@ -221,8 +238,6 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
                     if img.get("alt") is None:
                         img.set("alt", title)
 
-        nav, labels = navigation(ncx, ncx_path, nav_path, documents, uid, language, guide)
-        for member, doc in documents.items():
             head = required(doc, tag(XHTML, "head"))
             heading = head.find(tag(XHTML, "title"))
             if heading is None:
@@ -230,7 +245,10 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
             if not "".join(heading.itertext()).strip():
                 heading.text = labels.get(member, title)
             data = serialize(doc, html=True)
-            if sha256(data).digest() != original_documents[member]:
+            output_bytes += len(data)
+            if output_bytes > MAX_MIGRATION_XML_BYTES:
+                raise ValueError("Migration XHTML output exceeds the cumulative size limit")
+            if sha256(data).digest() != original_digest:
                 replacements[member] = data
         migrate_metadata(root, metadata)
         root.set("version", "3.0")

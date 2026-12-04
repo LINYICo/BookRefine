@@ -9,6 +9,7 @@ from .epub_edit import edit_metadata as edit_metadata
 from .epub_edit import replace_cover as replace_cover
 from .epub_native import MAX_RESOURCE_BYTES, VIEWPORT_WIDTHS, run_native
 from .epub_native import validate_native_report as validate_native_report
+from .epub_package import PackageIndex
 from .epub_safe import (
     EPUB,
     OPF,
@@ -88,8 +89,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         _, archive, package, root, _ = book
         if root.get("version") != "3.0":
             raise ValueError("Validate the EPUB 3 migration before checking layout")
-        manifest = required(root, tag(OPF, "manifest"))
-        spine = required(root, tag(OPF, "spine"))
+        index = PackageIndex(root)
         metadata = required(root, tag(OPF, "metadata"))
         fixed_default = (
             metadata.findtext(f"{tag(OPF, 'meta')}[@property='rendition:layout']") or ""
@@ -99,27 +99,23 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         docs = {}
         files = {}
         blocked = []
-        seen_ids: set[str] = set()
-        for item in manifest.findall(tag(OPF, "item")):
-            identifier = item.get("id", "")
-            if not identifier or identifier in seen_ids:
-                raise ValueError("Missing or duplicate OPF manifest identifier")
-            seen_ids.add(identifier)
-            kind = item.get("media-type", "")
+        for item in index.items:
+            identifier = item.identifier
+            kind = item.media_type
             if kind not in PREVIEW_TYPES:
                 continue
-            target = local_reference(package, item.get("href", ""))
+            target = local_reference(package, item.href)
             if target is None:
-                blocked.append(item.get("id", ""))
+                blocked.append(identifier)
                 continue
             member, fragment = target
             if fragment or member.endswith("/"):
-                blocked.append(item.get("id", ""))
+                blocked.append(identifier)
                 continue
             if member in files and files[member] != kind:
                 raise ValueError(f"Conflicting media types for EPUB member: {member}")
             files[member] = kind
-            properties = item.get("properties", "").split()
+            properties = item.properties
             if kind == "application/xhtml+xml":
                 docs[identifier] = member
                 if "nav" in properties:
@@ -135,7 +131,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
             cover_image,
             {key: member for key, member in docs.items() if member in known},
         )
-        refs = spine.findall(tag(OPF, "itemref"))
+        refs = index.refs
         unsupported_spine = [
             ref.get("idref", "") for ref in refs if ref.get("idref") not in docs and ref.get("linear") != "no"
         ]
