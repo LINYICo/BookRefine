@@ -516,14 +516,16 @@ def compare_epubs(
 ) -> dict:
     """Compare source and candidate EPUBs for file-member diffs, spine order, and spine XHTML reading-text hashes."""
     _require(source.is_file() and candidate.is_file(), "Source and candidate must be regular files")
-    _require(not source.samefile(candidate), "Source and candidate must be different files")
+    paths = (source, candidate)
+    identities = tuple(file_identity(path.stat()) for path in paths)
+    _require(identities[0][:2] != identities[1][:2], "Source and candidate must be different files")
 
     snapshots = []
     readings: dict[tuple[str, str, bool], tuple[str | None, str | None]] = {}
-    for index, path in enumerate((source, candidate)):
+    for index, path in enumerate(paths):
         fingerprint = _verified[index] if _verified is not None else None
         with path.open("rb") as stream, ZipFile(stream) as archive:
-            initial = os.fstat(stream.fileno())
+            _require(file_identity(os.fstat(stream.fileno())) == identities[index], "EPUB changed during comparison")
             if fingerprint is None:
                 check_zip(archive, stream)
             stream.seek(0)
@@ -538,12 +540,13 @@ def compare_epubs(
                 if _check_structure or preserve_spine or preserve_text or preserve_links
                 else ([], {}, {}, [])
             )
-            final = path.stat()
-            _require(
-                file_identity(initial) == file_identity(final),
-                "EPUB changed during comparison",
-            )
+            _require(file_identity(path.stat()) == identities[index], "EPUB changed during comparison")
         snapshots.append((digest, members, spines, texts, links, skipped))
+
+    _require(
+        all(file_identity(path.stat()) == identity for path, identity in zip(paths, identities, strict=True)),
+        "EPUB changed during comparison",
+    )
 
     (
         (src_sha, src_mem, src_spine, src_text, src_links, src_skipped),
@@ -660,6 +663,7 @@ def validate_edit(
     preserve_spine: bool = True,
     preserve_text: bool = True,
     preserve_links: bool = True,
+    _source_identity: tuple[int, int, int, int, int] | None = None,
 ) -> dict:
     """Validate exact member changes; relax fidelity only for explicitly authorized structural edits."""
     if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
@@ -669,6 +673,7 @@ def validate_edit(
     if phase in {"migration", "metadata", "cover"} and not (preserve_spine and preserve_text and preserve_links):
         raise ValueError("Migration, metadata, and cover edits require all fidelity checks")
     initial = file_identity(source.stat())
+    _require(_source_identity is None or initial == _source_identity, "Source EPUB changed during editing")
     with TemporaryDirectory(prefix=".bookrefine-edit-", dir=output.parent) as folder:
         candidate = Path(folder) / "candidate.epub"
         result, fingerprints = _replace_members(
@@ -681,6 +686,7 @@ def validate_edit(
             expected_output_version="3.0",
             expected_source_digest=digest,
         )
+        candidate_identity = file_identity(candidate.stat())
         comparison = compare_epubs(
             source,
             candidate,
@@ -695,8 +701,10 @@ def validate_edit(
         )
         if comparison.get("skipped_reading_docs"):
             raise ValueError("Could not verify all spine documents")
-        candidate_identity = file_identity(candidate.stat())
+        _require(file_identity(source.stat()) == initial, "Source EPUB changed during editing")
+        _require(file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification")
         before = _source_diagnostics(source, report_dir, digest)
+        _require(file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification")
         candidate_report = report_dir / f"{phase}.json"
         after = run_epubcheck(candidate, candidate_report)
         assert_no_new_diagnostics(before, after)
@@ -712,7 +720,9 @@ def validate_edit(
         _require(result["source_sha256"] == digest, "Source EPUB changed during editing")
         verify_file(source, digest, "Source EPUB changed during editing", identity=initial)
         verify_file(
-            candidate, result["output_sha256"], "Candidate EPUB changed after member verification",
+            candidate,
+            result["output_sha256"],
+            "Candidate EPUB changed after member verification",
             identity=candidate_identity,
         )
         session = _validation_session.get()
@@ -723,6 +733,8 @@ def validate_edit(
             if session is not None
             else None
         )
+        _require(file_identity(source.stat()) == initial, "Source EPUB changed during editing")
+        _require(file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification")
         output.hardlink_to(candidate)
         if session is not None and verified is not None:
             session[output.resolve()] = verified

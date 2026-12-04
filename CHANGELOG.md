@@ -35,6 +35,7 @@
 
 ### Fixes
 
+- Check both archive identities throughout comparisons, carry source identity from edit preparation into validation, and verify the original EPUB 2 after temporary layout migration.
 - Reject fragmented NCX and XHTML manifest references and invalid legacy cover media types during migration.
 - Preserve link-base declarations, XML identifiers, and alternate image resource references during link fidelity checks.
 - Reject malformed search result groups even when no further page is available.

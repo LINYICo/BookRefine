@@ -1,3 +1,4 @@
+import os
 import posixpath
 from collections import Counter
 from copy import deepcopy
@@ -7,6 +8,7 @@ from lxml import etree
 
 from . import epub_safe
 from .epub_package import PackageIndex
+from .epub_paths import file_identity
 from .epub_safe import (
     DC,
     EPUB,
@@ -198,6 +200,9 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
     replacements = {}
     with epub_safe.checked_package(source, editing=True) as book:
         source, archive, package, root, source_digest = book
+        stream = archive.fp
+        assert stream is not None
+        initial = file_identity(os.fstat(stream.fileno()))
         root = deepcopy(root)
         assert source_digest is not None
         names = set(archive.namelist())
@@ -294,5 +299,12 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
             replacements[ncx_path] = updated_ncx
 
     return epub_safe.validate_edit(
-        source, output, report_dir, "migration", source_digest, replacements, additions={nav_path: nav}
+        source,
+        output,
+        report_dir,
+        "migration",
+        source_digest,
+        replacements,
+        additions={nav_path: nav},
+        _source_identity=initial,
     )

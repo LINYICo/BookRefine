@@ -62,7 +62,10 @@ def layout_book(source: Path, members: list[str]) -> dict:
         with TemporaryDirectory(prefix="bookrefine-layout-migration-") as folder:
             baseline = Path(folder) / "baseline.epub"
             migrate_epub2(book, baseline, Path(folder) / "reports")
-            return {**check_layout(baseline, members), "migrated_for_preview": True}
+            result = check_layout(baseline, members)
+            assert book.digest is not None
+            verify_file(source, book.digest, "Source EPUB changed during layout checks")
+            return {**result, "migrated_for_preview": True}
 
 
 def main(argv=None):

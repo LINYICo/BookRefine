@@ -45,7 +45,14 @@ def _edit_package(
         if file_identity(source.stat()) != initial:
             raise ValueError("Source EPUB changed during editing")
     result = epub_safe.validate_edit(
-        source, output, report_dir, phase, digest, replacements, allow_existing_diagnostics=allow_existing_diagnostics
+        source,
+        output,
+        report_dir,
+        phase,
+        digest,
+        replacements,
+        allow_existing_diagnostics=allow_existing_diagnostics,
+        _source_identity=initial,
     )
     return {
         "action": action,

@@ -736,3 +736,20 @@ def test_link_fidelity_includes_base_and_resource_attributes(tmp_path, old, new)
     epub_safe.replace_members(source, candidate, {member: chapter.replace(old, new, 1)})
     with pytest.raises(ValueError, match="Reading links or link targets changed"):
         epub_safe.compare_epubs(source, candidate, preserve_links=True)
+
+
+def test_comparison_rejects_source_changed_while_inspecting_candidate(tmp_path, monkeypatch):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    make_bilingual_epub3(candidate, title="Candidate")
+    original = epub_safe.archive_hashes
+
+    def inspect(archive):
+        if archive.filename == str(candidate):
+            with source.open("ab") as stream:
+                stream.write(b"changed")
+        return original(archive)
+
+    monkeypatch.setattr(epub_safe, "archive_hashes", inspect)
+    with pytest.raises(ValueError, match="EPUB changed during comparison"):
+        epub_safe.compare_epubs(source, candidate)
