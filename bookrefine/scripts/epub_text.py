@@ -1,5 +1,6 @@
 """Reading-text fingerprints for fidelity comparisons."""
 
+import json
 import re
 from collections.abc import Iterator
 from hashlib import sha256
@@ -9,6 +10,7 @@ from lxml import etree
 from .epub_paths import _require
 
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
+_LINK_ATTRIBUTES = frozenset({"id", "href", "src", "{http://www.w3.org/1999/xlink}href"})
 
 _BLOCK_TAGS = frozenset(
     {
@@ -93,3 +95,16 @@ def _hash_reading_text(body: etree._Element) -> str:
             buf.append(text)
     _flush_normal()
     return sha256("\n".join(parts).encode("utf-8")).hexdigest()
+
+
+def _hash_reading_links(body: etree._Element) -> str:
+    """Hash ordered link records without retaining all attributes in memory."""
+    digest = sha256()
+    for element in body.iter():
+        for attribute in sorted(_LINK_ATTRIBUTES.intersection(element.attrib)):
+            value = element.get(attribute)
+            if value:
+                record = json.dumps([element.tag, attribute, value], ensure_ascii=True, separators=(",", ":"))
+                digest.update(record.encode("ascii"))
+                digest.update(b"\n")
+    return digest.hexdigest()

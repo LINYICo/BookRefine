@@ -548,3 +548,56 @@ def test_invalid_member_removal(tmp_path, member):
     with pytest.raises(ValueError):
         epub_safe.replace_members(source, output, {}, removals={member})
     assert not output.exists()
+
+
+def test_validate_edit_rejects_bad_structure_before_external_checks(tmp_path, monkeypatch):
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        opf = archive.read("OPS/package.opf").replace(b'idref="ch1"', b'idref="missing"')
+    monkeypatch.setattr(epub_safe, "run_epubcheck", lambda *_: pytest.fail("Unexpected external validator"))
+    with pytest.raises(ValueError, match="Unresolved spine idref"):
+        epub_safe.validate_edit(
+            source,
+            output,
+            tmp_path / "reports",
+            "structure",
+            epub_safe.sha256_file(source),
+            {"OPS/package.opf": opf},
+            preserve_spine=False,
+            preserve_text=False,
+            preserve_links=False,
+        )
+    assert not output.exists()
+
+
+def test_validate_edit_rejects_stale_digest_before_external_checks(tmp_path, monkeypatch):
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    make_bilingual_epub3(source)
+    monkeypatch.setattr(epub_safe, "run_epubcheck", lambda *_: pytest.fail("Unexpected external validator"))
+    with pytest.raises(ValueError, match="Source EPUB changed before editing"):
+        epub_safe.validate_edit(
+            source, output, tmp_path / "reports", "structure", "0" * 64, {"OPS/ch1.xhtml": b"<html/>"}
+        )
+    assert not output.exists()
+
+
+def test_metadata_phase_cannot_disable_fidelity_checks(tmp_path):
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    with pytest.raises(ValueError, match="require all fidelity checks"):
+        epub_safe.validate_edit(
+            source, output, tmp_path / "reports", "metadata", "0" * 64, {}, preserve_text=False
+        )
+
+
+def test_candidate_size_limit_checked_before_staging(tmp_path, monkeypatch):
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        total = sum(info.file_size for info in archive.infolist())
+    monkeypatch.setattr(epub_safe, "LIMIT_TOTAL", total)
+    with patch.object(epub_safe, "TemporaryDirectory") as staging:
+        with pytest.raises(ValueError, match="Candidate ZIP expanded size"):
+            epub_safe.replace_members(source, output, {}, additions={"OPS/extra.txt": b"x"})
+        staging.assert_not_called()
+    assert not output.exists()
