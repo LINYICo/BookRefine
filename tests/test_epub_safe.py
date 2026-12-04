@@ -641,3 +641,35 @@ def test_fidelity_rejects_multiple_package_renditions(tmp_path):
     )
     with pytest.raises(ValueError, match="single OPF package"):
         epub_safe.compare_epubs(source, candidate, preserve_spine=True)
+
+
+def test_compare_rejects_fragment_in_spine_manifest_href(tmp_path):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        opf = archive.read("OPS/package.opf").replace(b'href="ch1.xhtml"', b'href="ch1.xhtml#fn1"')
+    epub_safe.replace_members(source, candidate, {"OPS/package.opf": opf})
+    with pytest.raises(ValueError, match="invalid spine resource"):
+        epub_safe.compare_epubs(source, candidate, preserve_spine=True)
+
+
+def test_streamed_reading_hash_matches_previous_format():
+    from hashlib import sha256
+
+    from bookrefine.scripts.epub_text import _hash_reading_text
+
+    body = epub_safe.parse_xml(
+        b'<body xmlns="http://www.w3.org/1999/xhtml"><p> First <em>line</em> </p>'
+        b"<p>Second</p><pre>a\n  b</pre><p>Third</p></body>"
+    ).getroot()
+    expected = "First line\nSecond\n\x1fa\n  b\x1f\nThird"
+    assert _hash_reading_text(body) == sha256(expected.encode()).hexdigest()
+
+
+def test_reused_source_report_path_must_be_unused(tmp_path, monkeypatch):
+    source = tmp_path / "source.epub"
+    make_bilingual_epub3(source)
+    (tmp_path / "source-reused.json").write_text("{}")
+    monkeypatch.setattr(epub_safe, "run_epubcheck", lambda *_: pytest.fail("Unexpected validator call"))
+    with pytest.raises(ValueError, match="unused EPUBCheck report paths"):
+        epub_safe._source_diagnostics(source, tmp_path, epub_safe.sha256_file(source))

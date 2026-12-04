@@ -75,32 +75,41 @@ def _iter_reading_text(element: etree._Element, preserve_ws: bool = False) -> It
 
 
 def _hash_reading_text(body: etree._Element) -> str:
-    parts: list[str] = []
+    digest = sha256()
     buf: list[str] = []
+    written = False
 
-    def _flush_normal() -> None:
-        if not buf:
-            return
-        for line in "".join(buf).split("\n"):
-            stripped = line.strip(" ")
-            if stripped:
-                parts.append(stripped)
-        buf.clear()
+    def append(part: str) -> None:
+        nonlocal written
+        if written:
+            digest.update(b"\n")
+        digest.update(part.encode("utf-8"))
+        written = True
+
+    def flush() -> None:
+        if buf:
+            part = "".join(buf).strip(" ")
+            if part:
+                append(part)
+            buf.clear()
 
     for text, is_pre in _iter_reading_text(body):
         if is_pre:
-            _flush_normal()
-            parts.append(f"\x1f{text}\x1f")
+            flush()
+            append(f"\x1f{text}\x1f")
+        elif text == "\n":
+            flush()
         else:
             buf.append(text)
-    _flush_normal()
-    return sha256("\n".join(parts).encode("utf-8")).hexdigest()
+    flush()
+    return digest.hexdigest()
 
 
 def _hash_reading_links(body: etree._Element) -> str:
     """Hash ordered link records without retaining all attributes in memory."""
     digest = sha256()
     for element in body.iter():
+        _require(not isinstance(element, etree._Entity), "Unresolved entity prevents reading-link comparison")
         for attribute in sorted(_LINK_ATTRIBUTES.intersection(element.attrib)):
             value = element.get(attribute)
             if value:

@@ -16,6 +16,7 @@
 
 ### Optimizations
 
+- Stream reading-text fingerprints by block and index existing OPF identifiers once during migration.
 - Simplify Swift layout result encoding and use the same package index for single-rendition fidelity checks.
 
 - Share member hashing and fidelity comparison logic, parse EPUB references once, and compare migrated XHTML bytes directly rather than hashing both copies.
@@ -29,6 +30,8 @@
 - Reuse verified EPUBCheck diagnostics for an unchanged EPUB 3 migration baseline within the same workflow, eliminating one validator invocation when editing follows migration.
 
 ### Fixes
+
+- Reject invalid OPF roots, fragmented spine resources, stale reused-report paths, and changes to source identity during archive construction.
 
 - Reject EPUBCheck reports when input identity or timestamps change during validation, and isolate acceptance subprocesses from injected credentials.
 - Reject ambiguous or nonfinite gateway JSON and oversized requests, preserve validation report hashes, and reject empty acceptance or invalid benchmark results.

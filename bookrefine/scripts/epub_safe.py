@@ -22,10 +22,12 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile
 
 from lxml import etree
 
-from .epub_package import OPF, PackageIndex
+from .epub_package import OPF as OPF
+from .epub_package import PackageIndex
 from .epub_paths import _ensure_distinct_destination, _require, check_portable_paths, file_identity
 from .epub_text import _hash_reading_links, _hash_reading_text
-from .epubcheck import Diagnostics, assert_no_new_diagnostics
+from .epubcheck import Diagnostics
+from .epubcheck import assert_no_new_diagnostics as assert_no_new_diagnostics
 from .epubcheck import run_epubcheck as _run_epubcheck
 
 CONTAINER = "META-INF/container.xml"
@@ -199,7 +201,9 @@ def single_package(archive: ZipFile) -> tuple[str, etree._Element]:
     paths = package_paths(archive)
     if len(paths) != 1:
         raise ValueError("Expected a single OPF package")
-    return paths[0], parse_xml(read_xml_member(archive, paths[0])).getroot()
+    root = parse_xml(read_xml_member(archive, paths[0])).getroot()
+    _require(root.tag == tag(OPF, "package"), "Invalid OPF package root")
+    return paths[0], root
 
 
 def local_target(base: str, href: str) -> tuple[str, str]:
@@ -242,20 +246,17 @@ def checked_package(source: Path | CheckedPackage, *, editing: bool = False) -> 
         _require(not editing or source.digest is not None, "Editing requires a verified source digest")
         yield source
         return
+    initial = source.stat()
     with checked_epub(source) as archive:
         stream = archive.fp
         assert stream is not None
-        initial = os.fstat(stream.fileno())
+        _require(file_identity(initial) == file_identity(os.fstat(stream.fileno())), "Source EPUB changed while opening")
         member, root = single_package(archive)
         digest = None
         if editing or root.get("version") == "2.0":
             stream.seek(0)
             digest = file_digest(cast("BufferedReader", stream), "sha256").hexdigest()
-            final = source.stat()
-            _require(
-                file_identity(initial) == file_identity(final),
-                "Source EPUB changed while reading its package",
-            )
+        _require(file_identity(initial) == file_identity(source.stat()), "Source EPUB changed while reading its package")
         yield CheckedPackage(source, archive, member, root, digest)
 
 
@@ -312,8 +313,8 @@ def _spine_and_docs(
         idref = ref.get("idref", "")
         _require(idref in targets, f"Unresolved spine idref: {idref!r}")
         target = targets[idref]
-        if not target or target[0] not in member_digests:
-            raise ValueError(f"Missing spine resource: {target!r}")
+        if not target or target[1] or target[0] not in member_digests:
+            raise ValueError(f"Missing or invalid spine resource: {target!r}")
         member = target[0]
         linear = ref.get("linear", "yes")
         _require(linear in {"yes", "no"}, f"Invalid spine linear flag: {linear!r}")
@@ -374,6 +375,7 @@ def _replace_members(
     _require(not (removals & replacements.keys()), "Cannot replace and remove the same member")
 
     with source.open("rb") as stream, ZipFile(stream) as archive:
+        initial = file_identity(os.fstat(stream.fileno()))
         stream.seek(0)
         source_digest = file_digest(stream, "sha256").hexdigest()
         if expected_source_digest is not None:
@@ -463,7 +465,12 @@ def _replace_members(
 
             staged.chmod(0o600)
             output_digest = sha256_file(staged)
-            _require(sha256_file(source) == source_digest, "Source EPUB changed during editing")
+            _require(
+                file_identity(source.stat()) == initial
+                and sha256_file(source) == source_digest
+                and file_identity(source.stat()) == initial,
+                "Source EPUB changed during editing",
+            )
             os.link(staged, output)
 
     report = {
@@ -594,6 +601,8 @@ def validation_session() -> Generator[None]:
 def _source_diagnostics(source: Path, report_dir: Path, digest: str) -> Diagnostics:
     session = _validation_session.get()
     cached = session.get(source.resolve()) if session is not None else None
+    if (report_dir / "source-reused.json").exists(follow_symlinks=False):
+        raise ValueError("Choose unused EPUBCheck report paths")
     if cached is None or cached.digest != digest:
         return run_epubcheck(source, report_dir / "source.json")
     if sha256_file(source) != digest:
@@ -685,7 +694,9 @@ def validate_edit(
             raise ValueError("Candidate EPUB changed after member verification")
         session = _validation_session.get()
         verified = (
-            _VerifiedValidation(result["output_sha256"], candidate_report.resolve(), sha256_file(candidate_report), after)
+            _VerifiedValidation(
+                result["output_sha256"], candidate_report.resolve(), sha256_file(candidate_report), after
+            )
             if session is not None
             else None
         )

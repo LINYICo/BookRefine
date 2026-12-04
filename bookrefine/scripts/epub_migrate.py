@@ -71,6 +71,7 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
     heading = "目录" if language.lower().split("-")[0] == "zh" else "Contents"
     etree.SubElement(etree.SubElement(root, tag(XHTML, "head")), tag(XHTML, "title")).text = heading
     body = etree.SubElement(root, tag(XHTML, "body"))
+
     def nav_section(role, hidden=False):
         attributes = {tag(EPUB, "type"): role}
         if hidden:
@@ -181,7 +182,8 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
         while nav_path in names:
             nav_path = nav_path.removesuffix(".xhtml") + "-new.xhtml"
         nav_id = "bookrefine-nav"
-        while any(element.get("id") == nav_id for element in root.iter()):
+        used_ids = {element.get("id") for element in root.iter()}
+        while nav_id in used_ids:
             nav_id += "-new"
         cover_meta = metadata.findall(f"{tag(OPF, 'meta')}[@name='cover']")
         if len(cover_meta) > 1:
