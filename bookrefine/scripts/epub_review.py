@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from shutil import copyfileobj
 from tempfile import TemporaryDirectory
@@ -8,6 +9,7 @@ from lxml import etree
 from . import epub_safe
 from .epub_native import MAX_RESOURCE_BYTES, VIEWPORT_WIDTHS, run_native
 from .epub_package import PackageIndex
+from .epub_paths import file_identity
 from .epub_safe import (
     EPUB,
     OPF,
@@ -106,7 +108,12 @@ def identify_cover(
 
 def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
     with epub_safe.checked_package(source) as book, TemporaryDirectory(prefix="bookrefine-layout-") as folder:
-        _, archive, package, root, _ = book
+        path, archive, package, root, _ = book
+        stream = archive.fp
+        assert stream is not None
+        initial = file_identity(os.fstat(stream.fileno()))
+        if file_identity(path.stat()) != initial:
+            raise ValueError("Source EPUB changed before layout checks")
         if root.get("version") != "3.0":
             raise ValueError("Validate the EPUB 3 migration before checking layout")
         index = PackageIndex(root)
@@ -231,9 +238,13 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         if cover_image is not None:
             priority.append(cover_image)
         unavailable.extend(stage_members(archive, stage, files, priority=list(dict.fromkeys(priority))))
+        if file_identity(path.stat()) != initial:
+            raise ValueError("Source EPUB changed during preview staging")
         raster = {member: fmt for member, fmt in files.items() if fmt in RASTER_TYPES}
         cover_members = [cover_image] if cover_image is not None and cover_image in raster else []
         image_reports = run_native("raster", stage, raster, *cover_members)
+        if file_identity(path.stat()) != initial:
+            raise ValueError("Source EPUB changed during layout checks")
         image_issues = [item for item in image_reports if item["status"] != "ok"]
         for item in image_issues:
             files.pop(item["member"])
@@ -242,6 +253,8 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         skipped = sorted(set(chosen) & fixed)
         render = [member for member in chosen if member not in fixed and member in files]
         checks = run_native("layout", stage, files, *render) if render else []
+        if file_identity(path.stat()) != initial:
+            raise ValueError("Source EPUB changed during layout checks")
     for item in checks:
         if item.get("incomplete"):
             continue

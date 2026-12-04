@@ -16,6 +16,8 @@
 
 ### Optimizations
 
+- Avoid reparsing legacy XHTML when entity normalization leaves the original bytes unchanged.
+
 - Reuse previously checked ZIP structure only after verifying the archive digest, avoid rereading identical replacement members, and skip default layout sampling for explicit selections.
 
 - Stream reading-text fingerprints by block and index existing OPF identifiers once during migration.
@@ -32,6 +34,8 @@
 - Reuse verified EPUBCheck diagnostics for an unchanged EPUB 3 migration baseline within the same workflow, eliminating one validator invocation when editing follows migration.
 
 ### Fixes
+
+- Reject preview results when the source changes during staging or native checks.
 
 - Reject empty-spine layout requests and out-of-limit native raster measurements. Normalize unavailable-resource reports.
 

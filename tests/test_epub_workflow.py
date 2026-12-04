@@ -399,3 +399,18 @@ def test_native_report_rejects_excessive_raster_dimensions():
     with pytest.raises(ValueError, match="Native image measurement"):
         validate_native_report("raster", records, {"image.png": "image/png"}, ())
     validate_native_report("raster", records, {"image.png": "image/png"}, ("image.png",))
+
+
+def test_layout_rejects_source_changed_during_native_check(tmp_path, monkeypatch):
+    source = tmp_path / "source.epub"
+    make_bilingual_epub3(source)
+
+    def fake_native(mode, *_args):
+        assert mode == "raster"
+        with source.open("ab") as stream:
+            stream.write(b"changed")
+        return []
+
+    monkeypatch.setattr(epub_review, "run_native", fake_native)
+    with pytest.raises(ValueError, match="Source EPUB changed during layout checks"):
+        check_layout(source, ["OPS/ch1.xhtml"])

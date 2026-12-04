@@ -102,7 +102,7 @@ def parse_legacy_xhtml(data: bytes) -> etree._ElementTree:
     repaired = re.sub(
         rb"<!--.*?-->|<!\[CDATA\[.*?\]\]>|<\?.*?\?>|&([A-Za-z][A-Za-z0-9]+);", replace_entity, data, flags=re.S
     )
-    return parse_xml(repaired)
+    return tree if repaired == data else parse_xml(repaired)
 
 
 def safe_member(name: str) -> bool:
@@ -508,10 +508,11 @@ def compare_epubs(
         fingerprint = _verified[index] if _verified is not None else None
         with path.open("rb") as stream, ZipFile(stream) as archive:
             initial = os.fstat(stream.fileno())
+            if fingerprint is None:
+                check_zip(archive, stream)
             stream.seek(0)
             digest = file_digest(stream, "sha256").hexdigest()
             if fingerprint is None:
-                check_zip(archive, stream)
                 members = archive_hashes(archive)
             else:
                 _require(digest == fingerprint.digest, "EPUB changed after member verification")
