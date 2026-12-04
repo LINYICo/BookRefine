@@ -16,6 +16,8 @@
 
 ### Optimizations
 
+- Simplify Swift layout result encoding and use the same package index for single-rendition fidelity checks.
+
 - Share member hashing and fidelity comparison logic, parse EPUB references once, and compare migrated XHTML bytes directly rather than hashing both copies.
 
 - Inspect gateway JSON values directly instead of serializing the entire response again.

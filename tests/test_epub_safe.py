@@ -625,3 +625,19 @@ def test_epubcheck_rejects_changed_input_even_with_restored_bytes(tmp_path):
         epub_safe.run_epubcheck(source, report, str(executable))
     assert epub_safe.sha256_file(source) == before
     assert not report.exists()
+
+
+def test_fidelity_rejects_multiple_package_renditions(tmp_path):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        container = archive.read(epub_safe.CONTAINER).replace(
+            b"</rootfiles>",
+            b'<rootfile full-path="OPS/other.opf" media-type="application/oebps-package+xml"/></rootfiles>',
+        )
+        package = archive.read("OPS/package.opf")
+    epub_safe.replace_members(
+        source, candidate, {epub_safe.CONTAINER: container}, additions={"OPS/other.opf": package}
+    )
+    with pytest.raises(ValueError, match="single OPF package"):
+        epub_safe.compare_epubs(source, candidate, preserve_spine=True)

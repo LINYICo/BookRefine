@@ -9,7 +9,9 @@ import pytest
 
 from bookrefine.scripts import epub_review, epub_safe
 from bookrefine.scripts.epub_migrate import migrate_epub2
-from bookrefine.scripts.epub_review import check_layout, replace_cover, run_native, validate_native_report
+from bookrefine.scripts.epub_edit import replace_cover
+from bookrefine.scripts.epub_native import run_native, validate_native_report
+from bookrefine.scripts.epub_review import check_layout
 from bookrefine.scripts.epub_workflow import main
 from bookrefine.scripts.weread.cli import main as weread_main
 from tests.epub_fixtures import make_bilingual_epub3, make_multichapter_epub2, make_valid_png

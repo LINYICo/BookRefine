@@ -13,8 +13,8 @@ import pytest
 from lxml import etree
 
 from bookrefine.scripts import epub_safe
+from bookrefine.scripts.epub_edit import edit_metadata
 from bookrefine.scripts.epub_migrate import migrate_epub2
-from bookrefine.scripts.epub_review import edit_metadata
 from bookrefine.scripts.epub_safe import EPUB as EPUB_NS
 from bookrefine.scripts.epub_workflow import edit_book
 from tests.epub_fixtures import DC_NS, make_bilingual_epub3, make_multichapter_epub2, make_valid_png

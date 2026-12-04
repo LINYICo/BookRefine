@@ -30,40 +30,16 @@ struct ImageMeasurement: Codable, Sendable {
     let height: Int
 }
 
-struct LayoutMeasurement: Codable, Sendable {
-    let viewport_width: Int
-    let content_width: Int
-    let viewport_height: Int
-    let content_height: Int
-    let viewport_escapes: Bool
-    let images: [ImageMeasurement]
-}
-
-struct LayoutReport: Encodable {
-    let member: String
-    let width: Int
-    let measurement: LayoutMeasurement?
-
-    enum CodingKeys: String, CodingKey {
-        case member, width, incomplete
-        case viewport_width, content_width, viewport_height, content_height, viewport_escapes, images
-    }
-
-    func encode(to encoder: any Encoder) throws {
-        var values = encoder.container(keyedBy: CodingKeys.self)
-        try values.encode(member, forKey: .member)
-        try values.encode(width, forKey: .width)
-        guard let measurement else {
-            try values.encode(true, forKey: .incomplete)
-            return
-        }
-        try values.encode(measurement.viewport_width, forKey: .viewport_width)
-        try values.encode(measurement.content_width, forKey: .content_width)
-        try values.encode(measurement.viewport_height, forKey: .viewport_height)
-        try values.encode(measurement.content_height, forKey: .content_height)
-        try values.encode(measurement.viewport_escapes, forKey: .viewport_escapes)
-        try values.encode(measurement.images, forKey: .images)
-    }
+struct LayoutReport: Codable, Sendable {
+    var member: String? = nil
+    var width: Int? = nil
+    var incomplete: Bool? = nil
+    var viewport_width: Int? = nil
+    var content_width: Int? = nil
+    var viewport_height: Int? = nil
+    var content_height: Int? = nil
+    var viewport_escapes: Bool? = nil
+    var images: [ImageMeasurement]? = nil
 }
 
 func inspectRaster(_ file: URL, member: String, mime: String, cover: Bool) -> RasterReport {
@@ -159,7 +135,7 @@ struct LocalNavigation: WebPage.NavigationDeciding {
 }
 
 @MainActor
-func measurePage(_ url: URL, width: Int, height: Int, resources: LocalResources, blocker: WKContentRuleList) async -> LayoutMeasurement? {
+func measurePage(_ url: URL, width: Int, height: Int, resources: LocalResources, blocker: WKContentRuleList) async -> LayoutReport? {
     var configuration = WebPage.Configuration()
     configuration.websiteDataStore = .nonPersistent()
     configuration.defaultNavigationPreferences.allowsContentJavaScript = false
@@ -181,9 +157,9 @@ func measurePage(_ url: URL, width: Int, height: Int, resources: LocalResources,
         window.contentView = nil
         window.close()
     }
-    let (results, resultSink) = AsyncStream<LayoutMeasurement?>.makeStream(bufferingPolicy: .bufferingOldest(1))
+    let (results, resultSink) = AsyncStream<LayoutReport?>.makeStream(bufferingPolicy: .bufferingOldest(1))
     let work = Task { @MainActor in
-        var measurement: LayoutMeasurement?
+        var measurement: LayoutReport?
         defer {
             resultSink.yield(measurement)
             resultSink.finish()
@@ -253,7 +229,7 @@ func measurePage(_ url: URL, width: Int, height: Int, resources: LocalResources,
         """, arguments: ["expectedWidth": width, "expectedHeight": height], contentWorld: .defaultClient)
             try Task.checkCancellation()
             guard let json = result as? String else { return }
-            measurement = try JSONDecoder().decode(LayoutMeasurement.self, from: Data(json.utf8))
+            measurement = try JSONDecoder().decode(LayoutReport.self, from: Data(json.utf8))
         } catch {
             return
         }
@@ -297,8 +273,11 @@ func inspectLayout(root: URL, types: [String: String], members: [String],
             location.host = "preview"
             location.path = "/" + member
             guard let url = location.url else { throw URLError(.badURL) }
-            let measurement = await measurePage(url, width: width, height: viewport.height, resources: resources, blocker: blocker)
-            checks.append(LayoutReport(member: member, width: width, measurement: measurement))
+            var report = await measurePage(url, width: width, height: viewport.height, resources: resources, blocker: blocker)
+                ?? LayoutReport(incomplete: true)
+            report.member = member
+            report.width = width
+            checks.append(report)
         }
     }
     return checks

@@ -290,74 +290,54 @@ def package_paths(archive: ZipFile) -> list[str]:
 
 def _spine_and_docs(
     archive: ZipFile,
-    names: set[str],
     member_digests: dict[str, str],
     readings: dict[tuple[str, str, bool], tuple[str | None, str | None]],
     *,
     read_text: bool,
     read_links: bool,
 ) -> tuple[list, dict[str, str], dict[str, str], list[str]]:
-    rootfiles = package_paths(archive)
-    _require(bool(rootfiles), "No OPF package listed in container.xml")
-    spines: list = []
+    pkg, root = single_package(archive)
+    index = PackageIndex(root)
+    targets = {item.identifier: local_reference(pkg, item.href) for item in index.items}
+    nav_docs = {
+        target[0] for item in index.items if "nav" in item.properties and (target := targets[item.identifier])
+    }
+    _require(bool(index.refs), f"Empty spine in OPF package: {pkg}")
+    seq = []
     text_hashes: dict[str, str] = {}
     links: dict[str, str] = {}
     skipped: set[str] = set()
-    for pkg in rootfiles:
-        _require(pkg in names and not pkg.endswith("/"), f"Missing OPF package: {pkg}")
-        root = parse_xml(read_xml_member(archive, pkg)).getroot()
-        index = PackageIndex(root)
-        id_to_member: dict[str, str | None] = {}
-        xhtml_docs: set[str] = set()
-        nav_docs: set[str] = set()
-        for item in index.items:
-            target = local_reference(pkg, item.href)
-            member = target[0] if target else None
-            id_to_member[item.identifier] = member
-            if member and item.media_type == "application/xhtml+xml":
-                xhtml_docs.add(member)
-                if "nav" in item.properties:
-                    nav_docs.add(member)
-        spine = index.spine
-        itemrefs = index.refs
-        _require(bool(itemrefs), f"Empty spine in OPF package: {pkg}")
-        seq = []
-        for ref in itemrefs:
-            idref = ref.get("idref", "")
-            _require(bool(idref) and idref in id_to_member, f"Unresolved spine idref: {idref!r}")
-            member = id_to_member[idref]
-            if not member or member not in member_digests:
-                raise ValueError(f"Missing spine resource: {member!r}")
-            linear = ref.get("linear", "yes")
-            _require(linear in {"yes", "no"}, f"Invalid spine linear flag: {linear!r}")
-            seq.append((member, linear))
-        direction = spine.get("page-progression-direction", "default")
-        spines.append((pkg, direction, seq))
-        if not (read_text or read_links):
+    legacy = root.get("version") == "2.0"
+    for ref in index.refs:
+        idref = ref.get("idref", "")
+        _require(idref in targets, f"Unresolved spine idref: {idref!r}")
+        target = targets[idref]
+        if not target or target[0] not in member_digests:
+            raise ValueError(f"Missing spine resource: {target!r}")
+        member = target[0]
+        linear = ref.get("linear", "yes")
+        _require(linear in {"yes", "no"}, f"Invalid spine linear flag: {linear!r}")
+        seq.append((member, linear))
+        if not (read_text or read_links) or member in text_hashes or member in links:
             continue
-        legacy = root.get("version") == "2.0"
-        for member, _ in seq:
-            if member in text_hashes or member in links:
-                continue
-            if member not in xhtml_docs or member in nav_docs:
-                skipped.add(member)
-                continue
-            key = (member, member_digests[member], legacy)
-            if key not in readings:
-                raw = read_xml_member(archive, member)
-                document = parse_legacy_xhtml(raw) if legacy else parse_xml(raw)
-                body = document.getroot().find(f"{{{XHTML}}}body")
-                if body is None:
-                    raise ValueError(f"Missing XHTML body: {member}")
-                text_hash = _hash_reading_text(body) if read_text else None
-                reading_links = _hash_reading_links(body) if read_links else None
-                readings[key] = text_hash, reading_links
-            text_hash, reading_links = readings[key]
-            if text_hash is not None:
-                text_hashes[member] = text_hash
-            if reading_links is not None:
-                links[member] = reading_links
-    return spines, text_hashes, links, sorted(skipped)
+        if index.by_id[idref].media_type != "application/xhtml+xml" or member in nav_docs:
+            skipped.add(member)
+            continue
+        key = (member, member_digests[member], legacy)
+        if key not in readings:
+            raw = read_xml_member(archive, member)
+            document = parse_legacy_xhtml(raw) if legacy else parse_xml(raw)
+            body = required(document.getroot(), tag(XHTML, "body"))
+            readings[key] = (
+                _hash_reading_text(body) if read_text else None,
+                _hash_reading_links(body) if read_links else None,
+            )
+        text_hash, reading_links = readings[key]
+        if text_hash is not None:
+            text_hashes[member] = text_hash
+        if reading_links is not None:
+            links[member] = reading_links
+    return [(pkg, index.spine.get("page-progression-direction", "default"), seq)], text_hashes, links, sorted(skipped)
 
 
 def replace_members(
@@ -520,14 +500,14 @@ def compare_epubs(
         fingerprint = _verified[index] if _verified is not None else None
         with path.open("rb") as stream, ZipFile(stream) as archive:
             initial = os.fstat(stream.fileno())
-            names = check_zip(archive, stream)
+            check_zip(archive, stream)
             stream.seek(0)
             digest = file_digest(stream, "sha256").hexdigest()
             if fingerprint is not None:
                 _require(digest == fingerprint.digest, "EPUB changed after member verification")
             members = fingerprint.members if fingerprint is not None else archive_hashes(archive)
             spines, texts, links, skipped = (
-                _spine_and_docs(archive, names, members, readings, read_text=preserve_text, read_links=preserve_links)
+                _spine_and_docs(archive, members, readings, read_text=preserve_text, read_links=preserve_links)
                 if _check_structure or preserve_spine or preserve_text or preserve_links
                 else ([], {}, {}, [])
             )

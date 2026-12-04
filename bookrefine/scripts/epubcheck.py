@@ -26,11 +26,10 @@ def run_epubcheck(book: Path, report: Path, executable: str, *, max_output: int,
     """Run official EPUBCheck without overwriting inputs or existing files; publish report only when complete."""
     _require(book.is_file(), f"EPUB file does not exist: {book}")
     log_path = report.with_suffix(".log")
-    _ensure_distinct_destination(book, report, "EPUBCheck report")
-    _ensure_distinct_destination(book, log_path, "EPUBCheck log")
     _require(report.resolve() != log_path.resolve(), f"EPUBCheck report and log paths must be distinct: {report}")
-    _require(not report.exists(follow_symlinks=False), f"EPUBCheck report already exists: {report}")
-    _require(not log_path.exists(follow_symlinks=False), f"EPUBCheck log already exists: {log_path}")
+    for path, label in ((report, "EPUBCheck report"), (log_path, "EPUBCheck log")):
+        _ensure_distinct_destination(book, path, label)
+        _require(not path.exists(follow_symlinks=False), f"{label} already exists: {path}")
 
     book_resolved = book.resolve()
     initial = file_identity(book_resolved.stat())

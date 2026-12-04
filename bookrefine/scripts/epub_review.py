@@ -5,10 +5,7 @@ from zipfile import ZipFile
 from lxml import etree
 
 from . import epub_safe
-from .epub_edit import edit_metadata as edit_metadata
-from .epub_edit import replace_cover as replace_cover
 from .epub_native import MAX_RESOURCE_BYTES, VIEWPORT_WIDTHS, run_native
-from .epub_native import validate_native_report as validate_native_report
 from .epub_package import PackageIndex
 from .epub_safe import (
     EPUB,
