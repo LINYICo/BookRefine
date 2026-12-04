@@ -23,7 +23,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile
 from lxml import etree
 
 from .epub_package import OPF, PackageIndex
-from .epub_paths import _ensure_distinct_destination, _require, check_portable_paths
+from .epub_paths import _ensure_distinct_destination, _require, check_portable_paths, file_identity
 from .epub_text import _hash_reading_links, _hash_reading_text
 from .epubcheck import Diagnostics, assert_no_new_diagnostics
 from .epubcheck import run_epubcheck as _run_epubcheck
@@ -258,8 +258,7 @@ def checked_package(source: Path | CheckedPackage, *, editing: bool = False) -> 
             digest = file_digest(cast("BufferedReader", stream), "sha256").hexdigest()
             final = source.stat()
             _require(
-                (initial.st_dev, initial.st_ino, initial.st_size, initial.st_mtime_ns, initial.st_ctime_ns)
-                == (final.st_dev, final.st_ino, final.st_size, final.st_mtime_ns, final.st_ctime_ns),
+                file_identity(initial) == file_identity(final),
                 "Source EPUB changed while reading its package",
             )
         yield CheckedPackage(source, archive, member, root, digest)
@@ -538,8 +537,7 @@ def compare_epubs(
             )
             final = path.stat()
             _require(
-                (initial.st_dev, initial.st_ino, initial.st_size, initial.st_mtime_ns, initial.st_ctime_ns)
-                == (final.st_dev, final.st_ino, final.st_size, final.st_mtime_ns, final.st_ctime_ns),
+                file_identity(initial) == file_identity(final),
                 "EPUB changed during comparison",
             )
         snapshots.append((digest, members, spines, texts, links, skipped))
@@ -718,11 +716,12 @@ def validate_edit(
         if sha256_file(candidate) != result["output_sha256"]:
             raise ValueError("Candidate EPUB changed after member verification")
         session = _validation_session.get()
-        if session is not None:
-            verified = _VerifiedValidation(
-                result["output_sha256"], candidate_report, sha256_file(candidate_report), after
-            )
+        verified = (
+            _VerifiedValidation(result["output_sha256"], candidate_report.resolve(), sha256_file(candidate_report), after)
+            if session is not None
+            else None
+        )
         output.hardlink_to(candidate)
-        if session is not None:
+        if session is not None and verified is not None:
             session[output.resolve()] = verified
     return comparison

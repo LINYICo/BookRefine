@@ -22,6 +22,11 @@ def _ensure_distinct_destination(source: Path, destination: Path, label: str) ->
         )
 
 
+def file_identity(info: os.stat_result) -> tuple[int, int, int, int, int]:
+    """Compare file identity and change timestamps without reading its contents."""
+    return info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns
+
+
 class _PathNode:
     __slots__ = ("spelling", "children", "is_file")
 

@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import NamedTuple
 from urllib.parse import unquote
 
-from .epub_paths import _ensure_distinct_destination, _require
+from .epub_paths import _ensure_distinct_destination, _require, file_identity
 from .process_support import process_environment
 
 
@@ -33,6 +33,7 @@ def run_epubcheck(book: Path, report: Path, executable: str, *, max_output: int,
     _require(not log_path.exists(follow_symlinks=False), f"EPUBCheck log already exists: {log_path}")
 
     book_resolved = book.resolve()
+    initial = file_identity(book_resolved.stat())
     cwd = Path.cwd()
     relative_book = book_resolved.relative_to(cwd).as_posix() if book_resolved.is_relative_to(cwd) else None
     container_paths = {str(book_resolved), unquote(book_resolved.as_uri())}
@@ -134,6 +135,7 @@ def run_epubcheck(book: Path, report: Path, executable: str, *, max_output: int,
         )
         failed = bool(groups["FATAL"] or groups["ERROR"])
         _require(status == int(failed), "Unexpected EPUBCheck exit status")
+        _require(file_identity(book_resolved.stat()) == initial, "EPUB changed during EPUBCheck")
         os.link(fresh, report)
     return Diagnostics(version, failed, counts)
 

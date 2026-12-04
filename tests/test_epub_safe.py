@@ -601,3 +601,27 @@ def test_candidate_size_limit_checked_before_staging(tmp_path, monkeypatch):
             epub_safe.replace_members(source, output, {}, additions={"OPS/extra.txt": b"x"})
         staging.assert_not_called()
     assert not output.exists()
+
+
+def test_epubcheck_rejects_changed_input_even_with_restored_bytes(tmp_path):
+    source = tmp_path / "source.epub"
+    report = tmp_path / "check.json"
+    executable = tmp_path / "validator"
+    make_bilingual_epub3(source)
+    before = epub_safe.sha256_file(source)
+    executable.write_text(
+        f"#!{sys.executable}\n"
+        "import json, os, sys\n"
+        "from pathlib import Path\n"
+        "book = Path(sys.argv[-1])\n"
+        "data = book.read_bytes()\n"
+        "book.write_bytes(data)\n"
+        "os.utime(book, ns=(1_000_000_000, 1_000_000_000))\n"
+        "Path(sys.argv[-2]).write_text(json.dumps({'checker': {'path': str(book), "
+        "'checkerVersion': 'fixture', 'nFatal': 0, 'nError': 0, 'nWarning': 0}, 'messages': []}))\n"
+    )
+    executable.chmod(0o700)
+    with pytest.raises(ValueError, match="EPUB changed during EPUBCheck"):
+        epub_safe.run_epubcheck(source, report, str(executable))
+    assert epub_safe.sha256_file(source) == before
+    assert not report.exists()

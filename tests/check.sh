@@ -23,7 +23,7 @@ cmp -s tests/check.sh "$snapshot/tests/check.sh" || {
 git archive --format=zip --output="$snapshot/BookRefine.zip" "$source" LICENSE bookrefine
 cd "$snapshot"
 
-unset VIRTUAL_ENV UV_PYTHON UV_PROJECT_ENVIRONMENT
+unset VIRTUAL_ENV UV_PYTHON UV_PROJECT_ENVIRONMENT WEREAD_API_KEY
 export UV_PYTHON_INSTALL_DIR="$scratch/python"
 uv python install cpython --upgrade --no-bin
 interpreter=$(uv python find --no-project --managed-python cpython)

@@ -16,7 +16,7 @@ from bookrefine.scripts.process_support import process_environment
 SKILL = Path(__file__).resolve().parents[1] / "bookrefine"
 
 
-def measure(source: Path, operation: str, repeat: int) -> dict:
+def measure(source: Path, operation: str, repeat: int, original_title: str | None = None) -> dict:
     trials = []
     for index in range(repeat):
         with TemporaryDirectory(prefix="bookrefine-benchmark-") as folder:
@@ -25,7 +25,8 @@ def measure(source: Path, operation: str, repeat: int) -> dict:
             if operation != "layout":
                 command.extend([str(work / "candidate.epub"), "--reports", str(work / "reports")])
             if operation == "metadata":
-                command.extend(["--title", f"BookRefine benchmark {index}"])
+                title = f"BookRefine benchmark {index}"
+                command.extend(["--title", title + " (edited)" if title == original_title else title])
             start = perf_counter()
             try:
                 result = subprocess.run(
@@ -42,6 +43,8 @@ def measure(source: Path, operation: str, repeat: int) -> dict:
                 if not isinstance(payload, dict):
                     raise ValueError("Invalid benchmark result")
                 status = payload.get("status", payload.get("action", "failed"))
+                if not isinstance(status, str):
+                    raise ValueError("Invalid benchmark status")
                 valid = (
                     status in {"pass", "review", "incomplete"}
                     if operation == "layout"
@@ -81,9 +84,10 @@ def main() -> int:
         version = book.root.get("version")
         digest = book.digest
         entries = len(book.archive.infolist())
+        original_title = book.root.findtext(".//{http://purl.org/dc/elements/1.1/}title")
     if "migrate" in operations and version != "2.0":
         parser.error("migrate requires an EPUB 2 source")
-    results = [measure(source, operation, args.repeat) for operation in operations]
+    results = [measure(source, operation, args.repeat, original_title) for operation in operations]
     if sha256_file(source) != digest:
         raise ValueError("Benchmark source changed")
     print(

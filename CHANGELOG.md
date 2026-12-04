@@ -24,6 +24,7 @@
 
 ### Fixes
 
+- Reject EPUBCheck reports when input identity or timestamps change during validation, and isolate acceptance subprocesses from injected credentials.
 - Reject ambiguous or nonfinite gateway JSON and oversized requests, preserve validation report hashes, and reject empty acceptance or invalid benchmark results.
 - Avoid mutating the shared parsed OPF during migration and edits. Require a verified image-only cover before exempting layout overflow, and report incomplete and review reasons separately.
 - Check candidate structure even when an authorized edit relaxes fidelity, reject stale source digests and oversized candidate archives before validation, and verify archive identity before reusing member hashes.

@@ -74,9 +74,8 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
                     raise ValueError("Invalid native image measurement")
         return
     expected = [(member, width) for member in members for width in VIEWPORT_WIDTHS]
-    if any(type(row.get("width")) is not int for row in records) or [
-        (row.get("member"), row.get("width")) for row in records
-    ] != expected:
+    actual = [(row.get("member"), row.get("width")) for row in records]
+    if actual != expected or any(type(width) is not int for _, width in actual):
         raise ValueError("Native layout report does not match the requested pages")
     for row in records:
         if "incomplete" in row and type(row["incomplete"]) is not bool:

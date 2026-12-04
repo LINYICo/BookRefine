@@ -432,7 +432,7 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
 
     skill_dir = extract_dir / "bookrefine"
     standalone_env = os.environ.copy()
-    for variable in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON", "UV_PYTHON_DOWNLOADS"):
+    for variable in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON", "UV_PYTHON_DOWNLOADS", "WEREAD_API_KEY"):
         standalone_env.pop(variable, None)
     standalone_env["UV_PYTHON_INSTALL_DIR"] = str(skill_dir / ".uv-python")
     guide = (skill_dir / "SKILL.md").read_text(encoding="utf-8")

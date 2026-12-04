@@ -336,7 +336,8 @@ def test_landmark_does_not_exempt_body_chapter(tmp_path, monkeypatch):
     with ZipFile(source) as archive:
         nav = archive.read("OPS/nav.xhtml").replace(
             b"</body>",
-            b'<nav epub:type="landmarks"><ol><li><a epub:type="cover" href="ch1.xhtml">Cover</a></li></ol></nav></body>',
+            b'<nav epub:type="landmarks"><ol><li><a epub:type="cover" href="ch1.xhtml">'
+            b"Cover</a></li></ol></nav></body>",
         )
     epub_safe.replace_members(source, candidate, {"OPS/nav.xhtml": nav})
     monkeypatch.setattr(epub_review, "run_native", lambda *_: [])

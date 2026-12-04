@@ -164,7 +164,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         }
         ordered = [member for member in ordered if member != cover]
         default = [nav, ordered[0], ordered[len(ordered) // 2], ordered[-1]] if ordered else [nav]
-        available_ordered = set(ordered) & known - fixed
+        available_ordered = (set(ordered) & known) - fixed
         if available_ordered:
             default.append(max(available_ordered, key=lambda name: (archive.getinfo(name).file_size, name)))
         for feature in ("svg", "mathml"):
