@@ -49,9 +49,9 @@ Both command-line tools write error objects with an `error` field to standard er
 
 ## Safety helpers
 
-- `checked_epub()`: check ZIP paths, mimetype, compression, resource limits, and protection.
+- `checked_epub()`: check ZIP paths, including conservative case and Unicode normalization conflicts, mimetype, compression, resource limits, and protection.
 - `read_xml_member()`, `parse_xml()`, and `single_package()`: read bounded XML, disable external resolution, and identify one declared OPF.
-- `replace_members()`: stage exact replacement and addition bytes; verify member digests and reject identical edits.
+- `replace_members()`: stage exact replacements, additions, and removals; verify member digests and reject identical edits.
 - `compare_epubs()`: compare member digests, reading order, normalized text, and links. Review skipped documents independently.
 - `validate_edit()`: verify integrity, fidelity, and EPUBCheck before delivery.
 - `run_epubcheck()`: bound runtime, JSON and log sizes; verify the report identity, structure, counts, and exit status.

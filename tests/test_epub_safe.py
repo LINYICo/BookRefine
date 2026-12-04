@@ -510,3 +510,39 @@ def test_verified_member_fingerprints_reuse_and_reject_changed_bytes(tmp_path, m
         stream.write(b"changed")
     with pytest.raises(ValueError, match="changed after member verification"):
         epub_safe.compare_epubs(source, candidate, _verified=fingerprints)
+
+@pytest.mark.parametrize(
+    ("first", "second"),
+    [("OPS/A.xhtml", "OPS/a.xhtml"), ("OPS/Caf\u00e9/a.xhtml", "OPS/Cafe\u0301/b.xhtml"), ("OPS/a", "OPS/A/b")],
+)
+def test_zip_rejects_portable_path_conflicts(first, second):
+    stream = BytesIO()
+    with ZipFile(stream, "w") as archive:
+        archive.writestr("mimetype", epub_safe.MEDIA_TYPE, compress_type=ZIP_STORED)
+        archive.writestr(first, b"first")
+        archive.writestr(second, b"second")
+    with ZipFile(stream) as archive, pytest.raises(ValueError, match="ZIP filesystem path conflict"):
+        epub_safe.check_zip(archive, stream)
+
+
+def test_exact_member_removal(tmp_path):
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    make_bilingual_epub3(source)
+    digest = epub_safe.sha256_file(source)
+    with ZipFile(source) as archive:
+        member = "OPS/ch1.xhtml"
+        assert member in archive.namelist()
+    report = epub_safe.replace_members(source, output, {}, removals={member})
+    assert set(report["removed"]) == {member}
+    comparison = epub_safe.compare_epubs(source, output, expected_changed=set(), expected_removed={member})
+    assert comparison["removed"] == [member]
+    assert epub_safe.sha256_file(source) == digest
+
+
+@pytest.mark.parametrize("member", ["mimetype", "META-INF/container.xml", "missing.xhtml"])
+def test_invalid_member_removal(tmp_path, member):
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    make_bilingual_epub3(source)
+    with pytest.raises(ValueError):
+        epub_safe.replace_members(source, output, {}, removals={member})
+    assert not output.exists()

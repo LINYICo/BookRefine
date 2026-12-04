@@ -16,6 +16,8 @@ Migration builds EPUB 3 navigation from the NCX, updates the OPF and legacy XHTM
 
 Edit individual XML text nodes to preserve inline markup. Preserve publication identifiers, rights, attribution, metadata refinements, language, navigation, links, footnotes, and accessibility semantics. Update the EPUB 3 modification timestamp.
 
-Review promotional content before removing it. For an authorized structural removal, build a separate candidate EPUB. `replace_members()` supports replacements and additions. Update the manifest, spine, navigation, and inbound links, and retain resources still referenced by the publication. Verify the exact removals, additions, and replacements with `compare_epubs()` before running delivery checks.
+Review promotional content before removing it. Update the manifest, spine, navigation, and inbound links, and retain resources still referenced by the publication.
+
+Use `validate_edit()` with the verified EPUB 3 baseline digest, exact replacement and addition bytes, and explicit `removals`. It stages a separate candidate, compares member digests, checks fidelity and EPUBCheck, and publishes without overwriting. Keep `preserve_spine`, `preserve_text`, and `preserve_links` enabled unless the user authorizes changes to the corresponding property. Review every relaxed check and the authorized changes before delivery. The result records which fidelity checks ran. Use `replace_members()` only to create intermediate candidates, not for final delivery.
 
 Follow the [delivery checks](validation.md#candidate-files-and-delivery) for every candidate.

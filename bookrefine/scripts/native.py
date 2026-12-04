@@ -10,14 +10,10 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 
+from .process_support import process_environment as native_environment
+
 CACHE = Path(__file__).resolve().parents[1] / ".native"
 XCRUN = "/usr/bin/xcrun"
-
-
-def native_environment() -> dict[str, str]:
-    env = os.environ.copy()
-    env.pop("WEREAD_API_KEY", None)
-    return env
 
 
 @cache

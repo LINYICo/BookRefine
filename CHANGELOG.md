@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Improvements
+
+- Support explicitly authorized EPUB member removals through the shared staging and validation helpers, with separate fidelity checks for structural edits.
+
+### Security
+
+- Reject EPUB paths that collide under conservative case folding or Unicode normalization, including conflicting directory prefixes.
+- Remove injected WeChat Reading credentials from EPUBCheck subprocess environments.
+
 ### Removed
 
 - Remove GitHub Actions and Dependabot configuration. Run acceptance locally and use this changelog as the sole source of release notes.
