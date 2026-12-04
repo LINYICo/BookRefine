@@ -49,6 +49,8 @@ def valid_size(value: object) -> bool:
 def validate_native_report(mode: str, records: object, types: dict[str, str], members: tuple[str, ...]) -> None:
     if not isinstance(records, list) or any(not isinstance(row, dict) for row in records):
         raise ValueError("Native EPUB report must contain an array of result objects")
+    if mode not in ("layout", "raster"):
+        raise ValueError("Invalid native preview mode")
     if mode == "raster":
         if (
             len(records) != len(types)
@@ -72,7 +74,9 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
                     raise ValueError("Invalid native image measurement")
         return
     expected = [(member, width) for member in members for width in VIEWPORT_WIDTHS]
-    if [(row.get("member"), row.get("width")) for row in records] != expected:
+    if any(type(row.get("width")) is not int for row in records) or [
+        (row.get("member"), row.get("width")) for row in records
+    ] != expected:
         raise ValueError("Native layout report does not match the requested pages")
     for row in records:
         if "incomplete" in row and type(row["incomplete"]) is not bool:
@@ -138,7 +142,7 @@ def run_native(
             records = json.loads(data)
             validate_native_report(mode, records, types, members)
             return cast("list[RasterReport] | list[LayoutReport]", records)
-        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as error:
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError, RecursionError) as error:
             raise ValueError(
                 "Native checks did not complete. Verify the macOS Swift toolchain and input files."
             ) from error

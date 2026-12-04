@@ -154,6 +154,11 @@ class TestGateway:
             self.api.book("123")
         assert self.connection.request.call_count == 8
 
+    def test_oversized_request_rejected_before_connection(self):
+        with pytest.raises(auth.WeReadError, match="request exceeds"):
+            self.api.search("book", "x" * client.MAX_REQUEST_BYTES)
+        self.factory.assert_not_called()
+
     def test_response_reading_stops_after_elapsed_budget(self, monkeypatch):
         clock = [0.0]
         monkeypatch.setattr(client, "monotonic", lambda: clock[0])
@@ -224,6 +229,8 @@ class TestGateway:
             b"broken",
             b"[]",
             b'{"progress":NaN}',
+            b'{"progress":1e999}',
+            b'{"errcode":1,"errcode":0}',
             b'{"errcode":-17}',
             json.dumps({"books": [{"title": KEY}]}).encode(),
         ]:

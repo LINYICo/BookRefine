@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.acceptance_report import summarize_tests
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CHECK_SCRIPT = Path("tests/check.sh")
 RELEASE_FILES = ("BookRefine.zip", "BookRefine.zip.sha256", "BookRefine.acceptance.json")
@@ -131,3 +133,10 @@ fi
         assert {name: (repo / name).read_text() for name in RELEASE_FILES} == {name: name for name in RELEASE_FILES}
     elif status:
         assert not any((repo / name).exists() for name in RELEASE_FILES)
+
+
+def test_acceptance_rejects_all_skipped_tests(tmp_path):
+    report = tmp_path / "pytest.xml"
+    report.write_text('<testsuites><testsuite><testcase name="skip"><skipped/></testcase></testsuite></testsuites>')
+    with pytest.raises(ValueError, match="at least one passing test"):
+        summarize_tests(report)

@@ -606,6 +606,7 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
 class _VerifiedValidation(NamedTuple):
     digest: str
     report: Path
+    report_digest: str
     diagnostics: Diagnostics
 
 
@@ -631,6 +632,8 @@ def _source_diagnostics(source: Path, report_dir: Path, digest: str) -> Diagnost
         return run_epubcheck(source, report_dir / "source.json")
     if sha256_file(source) != digest:
         raise ValueError("Source EPUB changed after validation")
+    if not cached.report.is_file() or sha256_file(cached.report) != cached.report_digest:
+        raise ValueError("Original EPUBCheck report changed after validation")
     report_dir.mkdir(parents=True, exist_ok=True)
     if any((report_dir / name).exists(follow_symlinks=False) for name in ("source.json", "source.log")):
         raise ValueError("Choose unused EPUBCheck report paths")
@@ -640,6 +643,7 @@ def _source_diagnostics(source: Path, report_dir: Path, digest: str) -> Diagnost
                 "source_sha256": digest,
                 "checker_version": cached.diagnostics.version,
                 "report": str(cached.report.resolve()),
+                "report_sha256": cached.report_digest,
             },
             report,
             indent=2,
@@ -713,8 +717,12 @@ def validate_edit(
             raise ValueError("Source EPUB changed during editing")
         if sha256_file(candidate) != result["output_sha256"]:
             raise ValueError("Candidate EPUB changed after member verification")
-        output.hardlink_to(candidate)
         session = _validation_session.get()
         if session is not None:
-            session[output.resolve()] = _VerifiedValidation(result["output_sha256"], candidate_report, after)
+            verified = _VerifiedValidation(
+                result["output_sha256"], candidate_report, sha256_file(candidate_report), after
+            )
+        output.hardlink_to(candidate)
+        if session is not None:
+            session[output.resolve()] = verified
     return comparison

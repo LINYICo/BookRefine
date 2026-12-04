@@ -39,8 +39,21 @@ def measure(source: Path, operation: str, repeat: int) -> dict:
                 )
                 elapsed = perf_counter() - start
                 payload = json.loads(result.stdout) if result.stdout.strip() else {}
+                if not isinstance(payload, dict):
+                    raise ValueError("Invalid benchmark result")
                 status = payload.get("status", payload.get("action", "failed"))
-                trials.append({"seconds": elapsed, "exit_code": result.returncode, "status": status})
+                valid = (
+                    status in {"pass", "review", "incomplete"}
+                    if operation == "layout"
+                    else status in {"edit", "migrate"} and (work / "candidate.epub").is_file()
+                )
+                trials.append(
+                    {
+                        "seconds": elapsed,
+                        "exit_code": result.returncode if valid else None,
+                        "status": status if valid else "invalid_result",
+                    }
+                )
             except subprocess.TimeoutExpired:
                 trials.append({"seconds": perf_counter() - start, "exit_code": None, "status": "timeout"})
             except (ValueError, OSError):

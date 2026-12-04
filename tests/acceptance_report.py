@@ -22,6 +22,8 @@ def summarize_tests(path: Path) -> dict:
         errors += case.find("error") is not None
     if failed or errors:
         raise ValueError("Cannot publish acceptance for failed tests")
+    if len(skipped) == len(cases):
+        raise ValueError("Acceptance requires at least one passing test")
     return {
         "total": len(cases),
         "passed": len(cases) - len(skipped),

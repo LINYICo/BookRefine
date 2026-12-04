@@ -203,19 +203,24 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
                 continue
             if archive.getinfo(member).file_size > MAX_RESOURCE_BYTES:
                 continue
-            document = epub_safe.parse_xml(epub_safe.read_xml_member(archive, member))
+            try:
+                document = epub_safe.parse_xml(epub_safe.read_xml_member(archive, member))
+            except (ValueError, etree.XMLSyntaxError):
+                continue
             for node in document.iter():
                 if href := image_reference(node):
-                    target = local_reference(member, href)
+                    try:
+                        target = local_reference(member, href)
+                    except ValueError:
+                        continue
                     if target is not None and files.get(target[0]) in RASTER_TYPES:
                         direct_images.add(target[0])
         for member in excluded:
             files.pop(member)
-        priority = list(chosen)
+        priority = [*chosen, *sorted(direct_images)]
         priority.extend(
             member for member in sorted(files) if files[member] not in RASTER_TYPES and member not in selected
         )
-        priority.extend(sorted(direct_images))
         if cover_image is not None:
             priority.append(cover_image)
         unavailable.extend(stage_members(archive, stage, files, priority=list(dict.fromkeys(priority))))

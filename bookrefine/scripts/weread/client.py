@@ -3,6 +3,7 @@
 import http.client
 import json
 from contextlib import closing
+from math import isfinite
 from time import monotonic
 
 from .auth import WeReadError, checked_key
@@ -12,8 +13,35 @@ PATH = "/api/agent/gateway"
 SKILL_VERSION = "1.0.6"
 SEARCH_SCOPES = (0, 6, 10, 14, 16)
 MAX_RESPONSE_BYTES = 8 * 1024**2
+MAX_REQUEST_BYTES = 64 * 1024
 MAX_REQUEST_SECONDS = 45
 READ_CHUNK_BYTES = 64 * 1024
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate gateway JSON key")
+        result[key] = value
+    return result
+
+
+def _check_response_values(value: object, key: str) -> None:
+    """Check credentials and numeric validity without serializing the whole response again."""
+    if isinstance(value, str):
+        if key in value:
+            raise WeReadError("Invalid gateway response.")
+    elif isinstance(value, float):
+        if not isfinite(value):
+            raise ValueError("Nonfinite gateway JSON number")
+    elif isinstance(value, list):
+        for item in value:
+            _check_response_values(item, key)
+    elif isinstance(value, dict):
+        for name, item in value.items():
+            _check_response_values(name, key)
+            _check_response_values(item, key)
 
 
 class WeReadClient:
@@ -26,12 +54,14 @@ class WeReadClient:
         payload = {k: v for k, v in params.items() if v is not None}
         payload.update(api_name=api_name, skill_version=SKILL_VERSION)
         try:
-            body = json.dumps(payload)
+            body = json.dumps(payload, allow_nan=False)
         except TypeError, ValueError, RecursionError:
             raise WeReadError("Invalid gateway parameters.") from None
         escaped_key = json.dumps(self._key)[1:-1]
         if escaped_key in body:
             raise WeReadError("Request parameters contain a credential.")
+        if len(body) > MAX_REQUEST_BYTES:
+            raise WeReadError("Gateway request exceeds the 64 KiB limit.")
         status = None
         deadline = monotonic() + MAX_REQUEST_SECONDS
 
@@ -82,7 +112,7 @@ class WeReadClient:
                             raise WeReadError("Gateway response exceeds the 8 MiB limit.")
                     if length is not None and len(raw) != length:
                         raise WeReadError("Incomplete gateway response.")
-            data = json.loads(raw)
+            data = json.loads(raw, object_pairs_hook=_unique_object)
             if not isinstance(data, dict):
                 raise WeReadError("Invalid gateway response.")
             code = data.get("errcode", 0)
@@ -92,8 +122,8 @@ class WeReadClient:
                 raise WeReadError(f"WeRead gateway error {code} (HTTP {status}).")
             if status != 200:
                 raise WeReadError(f"Gateway HTTP error {status}.")
-            if escaped_key in json.dumps(data, allow_nan=False):
-                raise WeReadError("Invalid gateway response.")
+            _check_response_values(data, self._key)
+            check_deadline()
             return data
         except TimeoutError:
             error = "Gateway request timed out."

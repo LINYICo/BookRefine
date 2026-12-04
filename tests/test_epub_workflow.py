@@ -312,6 +312,7 @@ def test_migrate_then_edit_reuses_verified_epubcheck_result(tmp_path, monkeypatc
     reused = json.loads((reports / "edit" / "source-reused.json").read_text())
     assert reused["report"] == str((reports / "migration" / "migration.json").resolve())
     assert reused["checker_version"]
+    assert reused["report_sha256"] == epub_safe.sha256_file(reports / "migration" / "migration.json")
 
 def test_preview_staging_prioritizes_requested_page(tmp_path, monkeypatch):
     archive_path = tmp_path / "resources.zip"
