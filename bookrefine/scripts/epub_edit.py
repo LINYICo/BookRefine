@@ -1,5 +1,6 @@
 """Metadata and cover edits using the shared EPUB validation workflow."""
 
+import os
 from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
@@ -10,6 +11,7 @@ from lxml import etree
 from . import epub_safe
 from .epub_native import MAX_RESOURCE_BYTES, run_native
 from .epub_package import PackageIndex
+from .epub_paths import file_identity
 from .epub_safe import DC, OPF, CheckedPackage, local_target, required, serialize, set_modified, tag
 
 METADATA_FIELDS = ("title", "creator", "language", "publisher", "description", "date")
@@ -29,15 +31,19 @@ def _edit_package(
         assert digest is not None
         if root.get("version") != "3.0":
             raise ValueError("Migrate to EPUB 3 before editing")
+        stream = book.archive.fp
+        assert stream is not None
+        initial = file_identity(os.fstat(stream.fileno()))
         root = deepcopy(root)
         metadata = required(root, tag(OPF, "metadata"))
         replacements = change(book, root, metadata)
         if replacements is None:
-            if epub_safe.sha256_file(source) != digest:
-                raise ValueError("Source EPUB changed during editing")
+            epub_safe.verify_file(source, digest, "Source EPUB changed during editing", identity=initial)
             return {"action": "keep"}
         set_modified(metadata)
         replacements[package] = serialize(root)
+        if file_identity(source.stat()) != initial:
+            raise ValueError("Source EPUB changed during editing")
     result = epub_safe.validate_edit(
         source, output, report_dir, phase, digest, replacements, allow_existing_diagnostics=allow_existing_diagnostics
     )

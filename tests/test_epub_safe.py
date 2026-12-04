@@ -674,3 +674,21 @@ def test_reused_source_report_path_must_be_unused(tmp_path, monkeypatch):
     monkeypatch.setattr(epub_safe, "run_epubcheck", lambda *_: pytest.fail("Unexpected validator call"))
     with pytest.raises(ValueError, match="unused EPUBCheck report paths"):
         epub_safe._source_diagnostics(source, tmp_path, epub_safe.sha256_file(source))
+
+
+def test_verify_file_rejects_replacement_with_identical_bytes(tmp_path, monkeypatch):
+    path = tmp_path / "book.epub"
+    path.write_bytes(b"original")
+    digest = epub_safe.sha256_file(path)
+    real_digest = epub_safe.file_digest
+
+    def replace_during_hash(stream, algorithm):
+        value = real_digest(stream, algorithm)
+        replacement = path.with_suffix(".tmp")
+        replacement.write_bytes(b"original")
+        replacement.replace(path)
+        return value
+
+    monkeypatch.setattr(epub_safe, "file_digest", replace_during_hash)
+    with pytest.raises(ValueError, match="changed"):
+        epub_safe.verify_file(path, digest, "changed")

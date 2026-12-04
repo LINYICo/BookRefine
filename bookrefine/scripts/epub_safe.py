@@ -116,6 +116,15 @@ def sha256_file(path: Path) -> str:
         return file_digest(handle, "sha256").hexdigest()
 
 
+def verify_file(path: Path, digest: str, message: str, *, identity: tuple[int, int, int, int, int] | None = None) -> None:
+    """Verify bytes and identity together; reject replacement or mutation during hashing."""
+    with path.open("rb") as stream:
+        initial = file_identity(os.fstat(stream.fileno()))
+        _require(identity is None or initial == identity, message)
+        _require(file_digest(stream, "sha256").hexdigest() == digest, message)
+        _require(initial == file_identity(path.stat()), message)
+
+
 def check_zip(archive: ZipFile, stream) -> set[str]:
     """Validate EPUB ZIP container safety, mimetype header, uniqueness, and size bounds."""
     infos = archive.infolist()
@@ -453,7 +462,9 @@ def _replace_members(
                 for name, data in additions.items():
                     out_zip.writestr(name, data, compress_type=ZIP_DEFLATED)
 
+            staged.chmod(0o600)
             with staged.open("rb") as candidate, ZipFile(candidate) as out_zip:
+                staged_identity = file_identity(os.fstat(candidate.fileno()))
                 check_zip(out_zip, candidate)
                 if expected_output_version is not None:
                     _require(
@@ -461,17 +472,14 @@ def _replace_members(
                         f"Expected EPUB {expected_output_version} candidate",
                     )
                 after = archive_hashes(out_zip)
+                candidate.seek(0)
+                output_digest = file_digest(candidate, "sha256").hexdigest()
+                _require(staged_identity == file_identity(staged.stat()), "Candidate EPUB changed during verification")
             expected = {name: digest for name, digest in before.items() if name not in removals} | changed | added
             _require(after == expected, "Written archive members differ from requested replacements")
 
-            staged.chmod(0o600)
-            output_digest = sha256_file(staged)
-            _require(
-                file_identity(source.stat()) == initial
-                and sha256_file(source) == source_digest
-                and file_identity(source.stat()) == initial,
-                "Source EPUB changed during editing",
-            )
+            verify_file(source, source_digest, "Source EPUB changed during editing", identity=initial)
+            _require(staged_identity == file_identity(staged.stat()), "Candidate EPUB changed before delivery")
             os.link(staged, output)
 
     report = {
@@ -609,10 +617,9 @@ def _source_diagnostics(source: Path, report_dir: Path, digest: str) -> Diagnost
         raise ValueError("Choose unused EPUBCheck report paths")
     if cached is None or cached.digest != digest:
         return run_epubcheck(source, report_dir / "source.json")
-    if sha256_file(source) != digest:
-        raise ValueError("Source EPUB changed after validation")
-    if not cached.report.is_file() or sha256_file(cached.report) != cached.report_digest:
-        raise ValueError("Original EPUBCheck report changed after validation")
+    verify_file(source, digest, "Source EPUB changed after validation")
+    _require(cached.report.is_file(), "Original EPUBCheck report changed after validation")
+    verify_file(cached.report, cached.report_digest, "Original EPUBCheck report changed after validation")
     report_dir.mkdir(parents=True, exist_ok=True)
     if any((report_dir / name).exists(follow_symlinks=False) for name in ("source.json", "source.log")):
         raise ValueError("Choose unused EPUBCheck report paths")
@@ -694,19 +701,12 @@ def validate_edit(
             "text": preserve_text,
             "links": preserve_links,
         }
-        if (
-            result["source_sha256"] != digest
-            or file_identity(source.stat()) != initial
-            or sha256_file(source) != digest
-            or file_identity(source.stat()) != initial
-        ):
-            raise ValueError("Source EPUB changed during editing")
-        if (
-            file_identity(candidate.stat()) != candidate_identity
-            or sha256_file(candidate) != result["output_sha256"]
-            or file_identity(candidate.stat()) != candidate_identity
-        ):
-            raise ValueError("Candidate EPUB changed after member verification")
+        _require(result["source_sha256"] == digest, "Source EPUB changed during editing")
+        verify_file(source, digest, "Source EPUB changed during editing", identity=initial)
+        verify_file(
+            candidate, result["output_sha256"], "Candidate EPUB changed after member verification",
+            identity=candidate_identity,
+        )
         session = _validation_session.get()
         verified = (
             _VerifiedValidation(

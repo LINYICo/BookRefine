@@ -13,7 +13,7 @@ from .epub_edit import METADATA_FIELDS, edit_metadata, replace_cover
 from .epub_migrate import migrate_epub2
 from .epub_paths import file_identity
 from .epub_review import check_layout
-from .epub_safe import CheckedPackage, checked_package, sha256_file, validation_session
+from .epub_safe import CheckedPackage, checked_package, validation_session, verify_file
 
 
 def edit_book(
@@ -33,18 +33,15 @@ def edit_book(
             candidate = Path(folder) / "candidate.epub"
             migration = migrate_epub2(book, baseline, reports / "migration")
             result = operation(baseline, candidate, reports / "edit")
-            if (
-                file_identity(source.stat()) != initial
-                or sha256_file(source) != book.digest
-                or file_identity(source.stat()) != initial
-            ):
-                raise ValueError("Source EPUB changed during editing")
+            assert book.digest is not None
+            verify_file(source, book.digest, "Source EPUB changed during editing", identity=initial)
             final = baseline if result["action"] == "keep" else candidate
             final_digest = (
                 migration["candidate_sha256"] if result["action"] == "keep" else result.get("candidate_sha256")
             )
-            if sha256_file(final) != final_digest:
-                raise ValueError("Candidate EPUB changed after validation")
+            if not isinstance(final_digest, str):
+                raise ValueError("Missing candidate digest")
+            verify_file(final, final_digest, "Candidate EPUB changed after validation")
             output.hardlink_to(final)
     return {
         **result,

@@ -16,6 +16,8 @@
 
 ### Optimizations
 
+- Hash staged archives through the existing verification handle and share file-integrity checks across editing and delivery.
+
 - Avoid reparsing legacy XHTML when entity normalization leaves the original bytes unchanged.
 
 - Reuse previously checked ZIP structure only after verifying the archive digest, avoid rereading identical replacement members, and skip default layout sampling for explicit selections.
@@ -34,6 +36,8 @@
 - Reuse verified EPUBCheck diagnostics for an unchanged EPUB 3 migration baseline within the same workflow, eliminating one validator invocation when editing follows migration.
 
 ### Fixes
+
+- Verify digests against the same opened file identity and reject replacements during hashing, including unchanged edits.
 
 - Reject preview results when the source changes during staging or native checks.
 
