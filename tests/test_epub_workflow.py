@@ -288,3 +288,23 @@ def test_non_xhtml_spine_is_not_reported_as_complete(tmp_path, monkeypatch):
     assert len(result["checks"]) == 2
     assert result["status"] == "incomplete"
     assert result["unsupported_spine_ids"] == ["fig"]
+
+def test_migrate_then_edit_reuses_verified_epubcheck_result(tmp_path, monkeypatch, capsys):
+    source = tmp_path / "source.epub"
+    output = tmp_path / "output.epub"
+    reports = tmp_path / "reports"
+    make_multichapter_epub2(source)
+    original = epub_safe.run_epubcheck
+    calls = []
+
+    def check(book, report, executable="epubcheck"):
+        calls.append(report)
+        return original(book, report, executable)
+
+    monkeypatch.setattr(epub_safe, "run_epubcheck", check)
+    assert main(["metadata", str(source), str(output), "--title", "New title", "--reports", str(reports)]) == 0
+    assert json.loads(capsys.readouterr().out)["migrated"] is True
+    assert len(calls) == 3
+    reused = json.loads((reports / "edit" / "source-reused.json").read_text())
+    assert reused["report"] == str((reports / "migration" / "migration.json").resolve())
+    assert reused["checker_version"]

@@ -11,7 +11,7 @@ from .cli_support import ArgumentParser, print_error
 from .epub_edit import METADATA_FIELDS, edit_metadata, replace_cover
 from .epub_migrate import migrate_epub2
 from .epub_review import check_layout
-from .epub_safe import CheckedPackage, checked_package, sha256_file
+from .epub_safe import CheckedPackage, checked_package, sha256_file, validation_session
 
 
 def edit_book(
@@ -19,7 +19,7 @@ def edit_book(
 ) -> dict:
     if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
         raise ValueError("Choose an unused .epub destination")
-    with checked_package(source, editing=True) as book:
+    with validation_session(), checked_package(source, editing=True) as book:
         version = book.root.get("version")
         if version == "3.0":
             return operation(book, output, reports)
@@ -88,11 +88,7 @@ def main(argv=None):
                 ),
             )
         else:
-            fields = {
-                name: getattr(args, name)
-                for name in METADATA_FIELDS
-                if getattr(args, name) is not None
-            }
+            fields = {name: getattr(args, name) for name in METADATA_FIELDS if getattr(args, name) is not None}
             result = edit_book(
                 args.source,
                 args.output,

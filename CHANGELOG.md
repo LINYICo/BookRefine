@@ -7,6 +7,10 @@
 - Separate EPUBCheck, reading-text fingerprints, metadata and cover edits, and the native preview protocol into focused modules. Preserve existing workflow entry points.
 - Support explicitly authorized EPUB member removals through the shared staging and validation helpers, with separate fidelity checks for structural edits.
 
+### Optimizations
+
+- Reuse verified EPUBCheck diagnostics for an unchanged EPUB 3 migration baseline within the same workflow, eliminating one validator invocation when editing follows migration.
+
 ### Security
 
 - Reject EPUB paths that collide under conservative case folding or Unicode normalization, including conflicting directory prefixes.

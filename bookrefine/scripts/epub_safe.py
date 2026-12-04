@@ -1,5 +1,6 @@
 """Deterministic safety, surgical ZIP replacement, fidelity checks, and EPUBCheck diff helpers."""
 
+import json
 import os
 import posixpath
 import re
@@ -8,6 +9,7 @@ import struct
 from bisect import bisect_left
 from collections.abc import Generator
 from contextlib import contextmanager
+from contextvars import ContextVar
 from copy import copy
 from datetime import UTC, datetime
 from hashlib import file_digest, sha256
@@ -597,6 +599,51 @@ def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Di
     return _run_epubcheck(book, report, executable, max_output=LIMIT_CHECK_OUTPUT, timeout=EPUBCHECK_TIMEOUT)
 
 
+class _VerifiedValidation(NamedTuple):
+    digest: str
+    report: Path
+    diagnostics: Diagnostics
+
+
+_validation_session: ContextVar[dict[Path, _VerifiedValidation] | None] = ContextVar(
+    "bookrefine_validation_session", default=None
+)
+
+
+@contextmanager
+def validation_session() -> Generator[None]:
+    """Reuse verified diagnostics only within one editing workflow."""
+    token = _validation_session.set({})
+    try:
+        yield
+    finally:
+        _validation_session.reset(token)
+
+
+def _source_diagnostics(source: Path, report_dir: Path, digest: str) -> Diagnostics:
+    session = _validation_session.get()
+    cached = session.get(source.resolve()) if session is not None else None
+    if cached is None or cached.digest != digest:
+        return run_epubcheck(source, report_dir / "source.json")
+    if sha256_file(source) != digest:
+        raise ValueError("Source EPUB changed after validation")
+    report_dir.mkdir(parents=True, exist_ok=True)
+    if any((report_dir / name).exists(follow_symlinks=False) for name in ("source.json", "source.log")):
+        raise ValueError("Choose unused EPUBCheck report paths")
+    with (report_dir / "source-reused.json").open("x", encoding="utf-8") as report:
+        json.dump(
+            {
+                "source_sha256": digest,
+                "checker_version": cached.diagnostics.version,
+                "report": str(cached.report.resolve()),
+            },
+            report,
+            indent=2,
+        )
+        report.write("\n")
+    return cached.diagnostics
+
+
 def validate_edit(
     source: Path,
     output: Path,
@@ -615,9 +662,11 @@ def validate_edit(
     """Validate exact member changes; relax fidelity only for explicitly authorized structural edits."""
     if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
         raise ValueError("Choose an unused .epub destination")
+    if not re.fullmatch(r"[a-z][a-z0-9-]*", phase) or phase == "source":
+        raise ValueError("Invalid validation phase")
     with TemporaryDirectory(prefix=".bookrefine-edit-", dir=output.parent) as folder:
         candidate = Path(folder) / "candidate.epub"
-        before = run_epubcheck(source, report_dir / "source.json")
+        before = _source_diagnostics(source, report_dir, digest)
         result, fingerprints = _replace_members(
             source, candidate, replacements, additions=additions, removals=removals
         )
@@ -634,7 +683,8 @@ def validate_edit(
         )
         if comparison.get("skipped_reading_docs"):
             raise ValueError("Could not verify all spine documents")
-        after = run_epubcheck(candidate, report_dir / f"{phase}.json")
+        candidate_report = report_dir / f"{phase}.json"
+        after = run_epubcheck(candidate, candidate_report)
         assert_no_new_diagnostics(before, after)
         if after.occurrences and (not allow_existing_diagnostics or phase == "migration"):
             raise ValueError(f"{phase.capitalize()} has residual EPUBCheck diagnostics; review reports before delivery")
@@ -649,4 +699,7 @@ def validate_edit(
         if sha256_file(candidate) != result["output_sha256"]:
             raise ValueError("Candidate EPUB changed after member verification")
         output.hardlink_to(candidate)
+        session = _validation_session.get()
+        if session is not None:
+            session[output.resolve()] = _VerifiedValidation(result["output_sha256"], candidate_report, after)
     return comparison
