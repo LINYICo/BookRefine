@@ -16,7 +16,7 @@ from html.entities import name2codepoint
 from io import BufferedReader, BytesIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import NamedTuple, cast
+from typing import NamedTuple, Self, cast
 from urllib.parse import quote, unquote, urlsplit
 from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipExtFile, ZipFile
 
@@ -63,7 +63,7 @@ class _StagedMember(NamedTuple):
     digest: str
 
     @classmethod
-    def write(cls, path: Path, data: bytes) -> "_StagedMember":
+    def write(cls, path: Path, data: bytes) -> Self:
         with path.open("xb") as stream:
             stream.write(data)
         return cls(path, len(data), sha256(data).hexdigest())
@@ -147,7 +147,7 @@ def verify_file(path: Path, digest: str, message: str, *, identity: FileIdentity
         _require(initial == file_identity(path.stat()), message)
 
 
-def _bounded_zip(stream) -> ZipFile:
+def _bounded_zip(stream: BufferedReader) -> ZipFile:
     """Bound the central directory before ZipFile allocates its member index."""
     stream.seek(0, os.SEEK_END)
     end = stream.tell()
@@ -314,6 +314,8 @@ def checked_epub(source: Path) -> Generator[ZipFile]:
 
 
 class CheckedPackage(NamedTuple):
+    """An open package and its original verified source identity."""
+
     source: Path
     archive: ZipFile
     member: str

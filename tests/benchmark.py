@@ -10,7 +10,6 @@ from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter
 
-from bookrefine.scripts.epub_paths import file_identity
 from bookrefine.scripts.epub_safe import checked_package, sha256_file, verify_file
 from bookrefine.scripts.process_support import process_environment
 
@@ -83,10 +82,10 @@ def main() -> int:
         parser.error("repeat must be between 1 and 10")
     source = args.book.resolve()
     operations = list(dict.fromkeys(args.operation or ["metadata"]))
-    initial = file_identity(source.stat())
     with checked_package(source, editing=True) as book:
         version = book.root.get("version")
         digest = book.digest
+        initial = book.identity
         assert digest is not None
         entries = len(book.archive.infolist())
         original_title = book.root.findtext(".//{http://purl.org/dc/elements/1.1/}title")
@@ -101,7 +100,7 @@ def main() -> int:
                 "python": platform.python_version(),
                 "platform": platform.platform(),
                 "epub_version": version,
-                "archive_bytes": source.stat().st_size,
+                "archive_bytes": initial[2],
                 "archive_entries": entries,
                 "source_sha256": digest,
                 "results": results,

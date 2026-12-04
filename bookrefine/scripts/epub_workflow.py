@@ -22,7 +22,6 @@ def edit_book(
 ) -> dict:
     if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
         raise ValueError("Choose an unused .epub destination")
-    initial = file_identity(source.stat())
     with validation_session(), checked_package(source, editing=True) as book:
         version = book.root.get("version")
         if version == "3.0":
@@ -35,7 +34,7 @@ def edit_book(
             migration = migrate_epub2(book, baseline, reports / "migration")
             result = operation(baseline, candidate, reports / "edit")
             assert book.digest is not None
-            verify_file(source, book.digest, "Source EPUB changed during editing", identity=initial)
+            verify_file(source, book.digest, "Source EPUB changed during editing", identity=book.identity)
             final = baseline if result["action"] == "keep" else candidate
             final_digest = (
                 migration["candidate_sha256"] if result["action"] == "keep" else result.get("candidate_sha256")
@@ -54,7 +53,6 @@ def edit_book(
 
 
 def layout_book(source: Path, members: list[str]) -> dict:
-    initial = file_identity(source.stat())
     with checked_package(source) as book:
         version = book.root.get("version")
         if version == "3.0":
@@ -67,9 +65,11 @@ def layout_book(source: Path, members: list[str]) -> dict:
             baseline_identity = file_identity(baseline.stat())
             result = check_layout(baseline, members)
             assert book.digest is not None
-            verify_file(source, book.digest, "Source EPUB changed during layout checks", identity=initial)
+            verify_file(source, book.digest, "Source EPUB changed during layout checks", identity=book.identity)
             verify_file(
-                baseline, migration["candidate_sha256"], "Preview baseline changed during layout checks",
+                baseline,
+                migration["candidate_sha256"],
+                "Preview baseline changed during layout checks",
                 identity=baseline_identity,
             )
             return {**result, "migrated_for_preview": True}

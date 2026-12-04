@@ -15,6 +15,7 @@
 
 ### Optimizations
 
+- Reuse inspected source identities and collect spine flags, ordering, and fixed-layout membership in one pass.
 - Bound retained migration XHTML to 16 MiB and stream excess changed chapters from private temporary files with exact digest verification.
 - Iterate manifest and spine children directly and avoid formatting successful comparison diagnostics.
 - Share subprocess environment isolation directly and use one benchmark acceptance condition.

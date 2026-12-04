@@ -151,34 +151,40 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         refs = index.refs
         if not refs:
             raise ValueError("Empty spine in OPF package")
-        if any(ref.get("linear", "yes") not in {"yes", "no"} for ref in refs):
-            raise ValueError("Invalid spine linear flag")
-        first = next((docs[idref] for ref in refs if (idref := ref.get("idref", "")) in docs), None)
-        cover = identify_cover(
-            archive, package, root, nav if nav in known else None, cover_image, set(docs.values()) & known, first
-        )
+        first: str | None = None
         unsupported_spine: list[str] = []
         ordered: list[str] = []
         fixed: set[str] = set()
         for ref in refs:
             idref = ref.get("idref", "")
             member = docs.get(idref)
-            if ref.get("linear", "yes") == "yes":
+            linear = ref.get("linear", "yes")
+            if linear not in {"yes", "no"}:
+                raise ValueError("Invalid spine linear flag")
+            if linear == "yes":
                 if member is None or member not in known:
                     unsupported_spine.append(idref)
-                if member is not None and member != cover:
+                if member is not None:
                     ordered.append(member)
             if member is not None:
+                if first is None:
+                    first = member
                 properties = ref.get("properties", "").split()
                 if "rendition:layout-pre-paginated" in properties or (
                     fixed_default and "rendition:layout-reflowable" not in properties
                 ):
                     fixed.add(member)
+        cover = identify_cover(
+            archive, package, root, nav if nav in known else None, cover_image, set(docs.values()) & known, first
+        )
+        if cover is not None:
+            ordered = [member for member in ordered if member != cover]
+        ordered_set = set(ordered)
         if members:
             chosen = list(dict.fromkeys(members))
         else:
             default = [nav, ordered[0], ordered[len(ordered) // 2], ordered[-1]] if ordered else [nav]
-            available_ordered = (set(ordered) & known) - fixed
+            available_ordered = (ordered_set & known) - fixed
             if available_ordered:
                 default.append(max(available_ordered, key=lambda name: (archive.getinfo(name).file_size, name)))
             for feature in ("svg", "mathml"):
@@ -288,8 +294,8 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         "coverage": {
             "scope": "explicit" if members else "sampled",
             "selected_members": chosen,
-            "linear_xhtml_members": len(set(ordered)),
-            "unselected_linear_members": len(set(ordered) - set(chosen)),
+            "linear_xhtml_members": len(ordered_set),
+            "unselected_linear_members": len(ordered_set - selected),
             "unstaged_unselected_xhtml": len(excluded),
             "requested_measurements": requested,
             "completed_measurements": completed,

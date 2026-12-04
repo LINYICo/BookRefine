@@ -756,12 +756,19 @@ def test_comparison_rejects_source_changed_while_inspecting_candidate(tmp_path, 
         epub_safe.compare_epubs(source, candidate)
 
 
-def test_central_directory_limits_apply_before_zipfile_allocation(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    ("limit", "message"),
+    [
+        ("LIMIT_CENTRAL_DIRECTORY", "central directory exceeds size limit"),
+        ("LIMIT_ENTRIES", "ZIP entry count outside supported limits"),
+    ],
+)
+def test_central_directory_limits_apply_before_zipfile_allocation(tmp_path, monkeypatch, limit, message):
     source = tmp_path / "source.epub"
     make_bilingual_epub3(source)
-    monkeypatch.setattr(epub_safe, "LIMIT_CENTRAL_DIRECTORY", 1)
+    monkeypatch.setattr(epub_safe, limit, 1)
     monkeypatch.setattr(epub_safe, "ZipFile", lambda *_: pytest.fail("Unexpected ZIP allocation"))
-    with pytest.raises(ValueError, match="central directory exceeds size limit"):
+    with pytest.raises(ValueError, match=message):
         with epub_safe.checked_epub(source):
             pytest.fail("Unexpected archive")
 
