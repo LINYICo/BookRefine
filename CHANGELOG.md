@@ -18,6 +18,10 @@
 - Process legacy XHTML one document at a time, validate navigation fragments, and bound cumulative migration XML sizes.
 - Reuse verified EPUBCheck diagnostics for an unchanged EPUB 3 migration baseline within the same workflow, eliminating one validator invocation when editing follows migration.
 
+### Fixes
+
+- Recheck the final candidate digest before delivering a migrated edit and require the expected EPUB package versions during validated changes.
+
 ### Security
 
 - Reject EPUB paths that collide under conservative case folding or Unicode normalization, including conflicting directory prefixes.

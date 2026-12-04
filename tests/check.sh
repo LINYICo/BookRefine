@@ -7,7 +7,7 @@ fi
 
 cd "$(dirname "$0")/.."
 root=$(pwd -P)
-source=$(git rev-parse --verify --end-of-options "${1:-HEAD}")
+source=$(git rev-parse --verify --end-of-options "${1:-HEAD}^{}")
 source_type=$(git cat-file -t "$source")
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT

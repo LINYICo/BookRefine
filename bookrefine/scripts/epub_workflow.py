@@ -28,16 +28,23 @@ def edit_book(
         with TemporaryDirectory(prefix=".bookrefine-migrate-", dir=output.parent) as folder:
             baseline = Path(folder) / "baseline.epub"
             candidate = Path(folder) / "candidate.epub"
-            migrate_epub2(book, baseline, reports / "migration")
+            migration = migrate_epub2(book, baseline, reports / "migration")
             result = operation(baseline, candidate, reports / "edit")
             if sha256_file(source) != book.digest:
                 raise ValueError("Source EPUB changed during editing")
-            output.hardlink_to(baseline if result["action"] == "keep" else candidate)
+            final = baseline if result["action"] == "keep" else candidate
+            final_digest = (
+                migration["candidate_sha256"] if result["action"] == "keep" else result.get("candidate_sha256")
+            )
+            if sha256_file(final) != final_digest:
+                raise ValueError("Candidate EPUB changed after validation")
+            output.hardlink_to(final)
     return {
         **result,
         "action": "migrate" if result["action"] == "keep" else result["action"],
         "migrated": True,
         "output": str(output),
+        "candidate_sha256": final_digest,
     }
 
 

@@ -61,7 +61,12 @@ def replace_cover(
     result = epub_safe.validate_edit(
         source, output, report_dir, "cover", digest, replacements, allow_existing_diagnostics=allow_existing_diagnostics
     )
-    return {"action": "replace", "output": str(output), "residual_diagnostics": result["residual_diagnostics"]}
+    return {
+        "action": "replace",
+        "output": str(output),
+        "candidate_sha256": result["candidate_sha256"],
+        "residual_diagnostics": result["residual_diagnostics"],
+    }
 
 
 def edit_metadata(
@@ -105,4 +110,9 @@ def edit_metadata(
         replacements,
         allow_existing_diagnostics=allow_existing_diagnostics,
     )
-    return {"action": "edit", "output": str(output), "residual_diagnostics": result["residual_diagnostics"]}
+    return {
+        "action": "edit",
+        "output": str(output),
+        "candidate_sha256": result["candidate_sha256"],
+        "residual_diagnostics": result["residual_diagnostics"],
+    }

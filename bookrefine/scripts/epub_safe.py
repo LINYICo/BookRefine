@@ -400,6 +400,8 @@ def _replace_members(
     *,
     additions: dict[str, bytes] | None = None,
     removals: set[str] | None = None,
+    expected_source_version: str | None = None,
+    expected_output_version: str | None = None,
 ) -> tuple[dict, tuple[ArchiveFingerprint, ArchiveFingerprint]]:
     _require(source.is_file(), "Source EPUB must be a regular file")
     _require(output.suffix.lower() == ".epub", "Output must have an .epub extension")
@@ -428,6 +430,11 @@ def _replace_members(
         added = {name: sha256(data).hexdigest() for name, data in additions.items()}
         protected = protection_entries(names)
         _require(not protected, f"Protected publication: {', '.join(protected)}")
+        if expected_source_version is not None:
+            _require(
+                single_package(archive)[1].get("version") == expected_source_version,
+                f"Expected EPUB {expected_source_version} source; migrate EPUB 2 before editing",
+            )
         unknown = sorted(set(replacements) - names)
         _require(not unknown, f"Replacement target not in archive: {', '.join(unknown)}")
         dir_targets = sorted(name for name in replacements if archive.getinfo(name).is_dir())
@@ -477,6 +484,11 @@ def _replace_members(
 
             with staged.open("rb") as candidate, ZipFile(candidate) as out_zip:
                 check_zip(out_zip, candidate)
+                if expected_output_version is not None:
+                    _require(
+                        single_package(out_zip)[1].get("version") == expected_output_version,
+                        f"Expected EPUB {expected_output_version} candidate",
+                    )
                 after = archive_hashes(out_zip)
             expected = {name: digest for name, digest in before.items() if name not in removals} | changed | added
             _require(after == expected, "Written archive members differ from requested replacements")
@@ -665,7 +677,15 @@ def validate_edit(
     with TemporaryDirectory(prefix=".bookrefine-edit-", dir=output.parent) as folder:
         candidate = Path(folder) / "candidate.epub"
         before = _source_diagnostics(source, report_dir, digest)
-        result, fingerprints = _replace_members(source, candidate, replacements, additions=additions, removals=removals)
+        result, fingerprints = _replace_members(
+            source,
+            candidate,
+            replacements,
+            additions=additions,
+            removals=removals,
+            expected_source_version="2.0" if phase == "migration" else "3.0",
+            expected_output_version="3.0",
+        )
         comparison = compare_epubs(
             source,
             candidate,
