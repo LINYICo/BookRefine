@@ -407,7 +407,8 @@ def _replace_members(
         _require("mimetype" not in replacements, "Replacing mimetype is not permitted")
         final_names = (names - removals) | additions.keys()
         _require(len(final_names) <= 50_000, "Candidate ZIP entry count exceeds limit")
-        check_portable_paths(final_names)
+        if additions:
+            check_portable_paths(final_names)
         expanded_size = sum(
             len(replacements[info.filename]) if info.filename in replacements else info.file_size
             for info in archive.infolist()
@@ -438,7 +439,7 @@ def _replace_members(
                         entry.compress_level = EPUB_COMPRESSION_LEVEL
                     if info.is_dir():
                         out_zip.writestr(entry, b"")
-                    elif name in changed:
+                    elif name in replacements:
                         out_zip.writestr(entry, replacements[name])
                     else:
                         with archive.open(info) as src_member, out_zip.open(entry, "w") as dst_member:
@@ -507,12 +508,14 @@ def compare_epubs(
         fingerprint = _verified[index] if _verified is not None else None
         with path.open("rb") as stream, ZipFile(stream) as archive:
             initial = os.fstat(stream.fileno())
-            check_zip(archive, stream)
             stream.seek(0)
             digest = file_digest(stream, "sha256").hexdigest()
-            if fingerprint is not None:
+            if fingerprint is None:
+                check_zip(archive, stream)
+                members = archive_hashes(archive)
+            else:
                 _require(digest == fingerprint.digest, "EPUB changed after member verification")
-            members = fingerprint.members if fingerprint is not None else archive_hashes(archive)
+                members = fingerprint.members
             spines, texts, links, skipped = (
                 _spine_and_docs(archive, members, readings, read_text=preserve_text, read_links=preserve_links)
                 if _check_structure or preserve_spine or preserve_text or preserve_links

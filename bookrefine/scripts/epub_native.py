@@ -64,10 +64,12 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
             if row["status"] == "ok":
                 dimensions = row.get("dimensions")
                 count = row.get("frame_count")
+                pixel_limit = 40_000_000 if row["member"] in members else 5_600_000
                 if (
                     not isinstance(dimensions, list)
                     or len(dimensions) != 2
                     or not all(type(v) is int and v > 0 for v in dimensions)
+                    or dimensions[0] * dimensions[1] > pixel_limit
                     or type(count) is not int
                     or not 1 <= count <= 60
                 ):

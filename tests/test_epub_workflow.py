@@ -378,3 +378,24 @@ def test_malformed_preview_chapter_is_not_staged(tmp_path, monkeypatch):
     assert result["status"] == "incomplete"
     assert member in result["unavailable_members"]
     assert result["checks"] == []
+
+
+def test_layout_rejects_empty_spine(tmp_path, monkeypatch):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        root = epub_safe.parse_xml(archive.read("OPS/package.opf")).getroot()
+    spine = epub_safe.required(root, epub_safe.tag(epub_safe.OPF, "spine"))
+    for ref in list(spine):
+        spine.remove(ref)
+    epub_safe.replace_members(source, candidate, {"OPS/package.opf": epub_safe.serialize(root)})
+    monkeypatch.setattr(epub_review, "run_native", lambda *_: pytest.fail("Unexpected native rendering"))
+    with pytest.raises(ValueError, match="Empty spine"):
+        check_layout(candidate, [])
+
+
+def test_native_report_rejects_excessive_raster_dimensions():
+    records = [{"member": "image.png", "status": "ok", "dimensions": [4000, 2000], "frame_count": 1}]
+    with pytest.raises(ValueError, match="Native image measurement"):
+        validate_native_report("raster", records, {"image.png": "image/png"}, ())
+    validate_native_report("raster", records, {"image.png": "image/png"}, ("image.png",))

@@ -16,6 +16,8 @@
 
 ### Optimizations
 
+- Reuse previously checked ZIP structure only after verifying the archive digest, avoid rereading identical replacement members, and skip default layout sampling for explicit selections.
+
 - Stream reading-text fingerprints by block and index existing OPF identifiers once during migration.
 - Simplify Swift layout result encoding and use the same package index for single-rendition fidelity checks.
 
@@ -30,6 +32,8 @@
 - Reuse verified EPUBCheck diagnostics for an unchanged EPUB 3 migration baseline within the same workflow, eliminating one validator invocation when editing follows migration.
 
 ### Fixes
+
+- Reject empty-spine layout requests and out-of-limit native raster measurements. Normalize unavailable-resource reports.
 
 - Validate benchmark result schemas, exit codes, and candidate digests, including standalone EPUB 2 migration. Verify file identity throughout validation and final delivery.
 

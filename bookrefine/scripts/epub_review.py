@@ -146,6 +146,8 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
                 cover_image = member
         known = {info.filename for info in archive.infolist() if not info.is_dir()}
         refs = index.refs
+        if not refs:
+            raise ValueError("Empty spine in OPF package")
         first = next((docs[ref.get("idref")] for ref in refs if ref.get("idref") in docs), None)
         cover = identify_cover(
             archive, package, root, nav if nav in known else None, cover_image, set(docs.values()) & known, first
@@ -166,24 +168,27 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
             )
         }
         ordered = [member for member in ordered if member != cover]
-        default = [nav, ordered[0], ordered[len(ordered) // 2], ordered[-1]] if ordered else [nav]
-        available_ordered = (set(ordered) & known) - fixed
-        if available_ordered:
-            default.append(max(available_ordered, key=lambda name: (archive.getinfo(name).file_size, name)))
-        for feature in ("svg", "mathml"):
-            special = next(
-                (
-                    docs[item.identifier]
-                    for item in index.items
-                    if feature in item.properties
-                    and item.identifier in docs
-                    and docs[item.identifier] in available_ordered
-                ),
-                None,
-            )
-            if special is not None:
-                default.append(special)
-        chosen = list(dict.fromkeys(members or [entry for entry in default if entry]))
+        if members:
+            chosen = list(dict.fromkeys(members))
+        else:
+            default = [nav, ordered[0], ordered[len(ordered) // 2], ordered[-1]] if ordered else [nav]
+            available_ordered = (set(ordered) & known) - fixed
+            if available_ordered:
+                default.append(max(available_ordered, key=lambda name: (archive.getinfo(name).file_size, name)))
+            for feature in ("svg", "mathml"):
+                special = next(
+                    (
+                        docs[item.identifier]
+                        for item in index.items
+                        if feature in item.properties
+                        and item.identifier in docs
+                        and docs[item.identifier] in available_ordered
+                    ),
+                    None,
+                )
+                if special is not None:
+                    default.append(special)
+            chosen = list(dict.fromkeys(entry for entry in default if entry))
         if not chosen or len(chosen) > MAX_LAYOUT_MEMBERS or not set(chosen) <= set(docs.values()):
             raise ValueError(f"Select up to {MAX_LAYOUT_MEMBERS} declared XHTML members")
         stage = Path(folder) / "epub"
@@ -288,7 +293,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         "skipped_fixed_layout": skipped,
         "unsupported_spine_ids": unsupported_spine,
         "image_issues": image_issues,
-        "unavailable_members": unavailable,
+        "unavailable_members": sorted(set(unavailable)),
         "blocked_manifest_ids": blocked,
         "oversize_images": [item["member"] for item in image_issues if item["status"] == "image_limit"],
     }

@@ -500,10 +500,11 @@ def test_verified_member_fingerprints_reuse_and_reject_changed_bytes(tmp_path, m
     _, fingerprints = epub_safe._replace_members(source, candidate, {member: opf})
     expected = epub_safe.compare_epubs(source, candidate, preserve_spine=True, preserve_text=True, preserve_links=True)
 
-    def redundant_read(_):
-        pytest.fail("Already verified member digests should not be recomputed")
+    def redundant_read(*_):
+        pytest.fail("Already verified archive structure and member digests should not be recomputed")
 
     monkeypatch.setattr(epub_safe, "archive_hashes", redundant_read)
+    monkeypatch.setattr(epub_safe, "check_zip", redundant_read)
     actual = epub_safe.compare_epubs(
         source, candidate, preserve_spine=True, preserve_text=True, preserve_links=True, _verified=fingerprints
     )
