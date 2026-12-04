@@ -11,6 +11,7 @@ from lxml import etree
 from .cli_support import ArgumentParser, print_error
 from .epub_edit import METADATA_FIELDS, edit_metadata, replace_cover
 from .epub_migrate import migrate_epub2
+from .epub_paths import file_identity
 from .epub_review import check_layout
 from .epub_safe import CheckedPackage, checked_package, sha256_file, validation_session
 
@@ -20,6 +21,7 @@ def edit_book(
 ) -> dict:
     if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
         raise ValueError("Choose an unused .epub destination")
+    initial = file_identity(source.stat())
     with validation_session(), checked_package(source, editing=True) as book:
         version = book.root.get("version")
         if version == "3.0":
@@ -31,7 +33,11 @@ def edit_book(
             candidate = Path(folder) / "candidate.epub"
             migration = migrate_epub2(book, baseline, reports / "migration")
             result = operation(baseline, candidate, reports / "edit")
-            if sha256_file(source) != book.digest:
+            if (
+                file_identity(source.stat()) != initial
+                or sha256_file(source) != book.digest
+                or file_identity(source.stat()) != initial
+            ):
                 raise ValueError("Source EPUB changed during editing")
             final = baseline if result["action"] == "keep" else candidate
             final_digest = (

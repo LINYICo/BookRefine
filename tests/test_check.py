@@ -5,9 +5,11 @@ import subprocess
 import sys
 from hashlib import file_digest
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
+from tests import benchmark
 from tests.acceptance_report import summarize_tests
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -140,3 +142,29 @@ def test_acceptance_rejects_all_skipped_tests(tmp_path):
     report.write_text('<testsuites><testsuite><testcase name="skip"><skipped/></testcase></testsuite></testsuites>')
     with pytest.raises(ValueError, match="at least one passing test"):
         summarize_tests(report)
+
+
+@pytest.mark.parametrize(
+    ("operation", "payload", "code", "accepted"),
+    [
+        ("migrate", {"structure_checked": True}, 0, True),
+        ("metadata", {"action": "edit"}, 0, True),
+        ("metadata", {"action": "keep"}, 0, False),
+        ("layout", {"status": "review"}, 1, True),
+        ("layout", {"status": "incomplete"}, 0, False),
+        ("layout", {"status": "pass"}, 1, False),
+        ("migrate", {"structure_checked": True}, 1, False),
+    ],
+)
+def test_benchmark_accepts_only_consistent_results(tmp_path, monkeypatch, operation, payload, code, accepted):
+    def run(command, **_options):
+        data = dict(payload)
+        if operation != "layout":
+            candidate = Path(command[5])
+            candidate.write_bytes(b"fixture")
+            data["candidate_sha256"] = benchmark.sha256_file(candidate)
+        return SimpleNamespace(stdout=json.dumps(data), returncode=code)
+
+    monkeypatch.setattr(benchmark.subprocess, "run", run)
+    result = benchmark.measure(tmp_path / "source.epub", operation, 1)
+    assert (result["median_seconds"] is not None) == accepted

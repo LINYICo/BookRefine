@@ -31,6 +31,8 @@
 
 ### Fixes
 
+- Validate benchmark result schemas, exit codes, and candidate digests, including standalone EPUB 2 migration. Verify file identity throughout validation and final delivery.
+
 - Skip malformed selected XHTML during preview and verify EPUBCheck input aliases before publishing reports.
 - Reject invalid OPF roots, fragmented spine resources, stale reused-report paths, and changes to source identity during archive construction.
 

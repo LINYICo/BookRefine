@@ -649,6 +649,7 @@ def validate_edit(
         raise ValueError("Invalid validation phase")
     if phase in {"migration", "metadata", "cover"} and not (preserve_spine and preserve_text and preserve_links):
         raise ValueError("Migration, metadata, and cover edits require all fidelity checks")
+    initial = file_identity(source.stat())
     with TemporaryDirectory(prefix=".bookrefine-edit-", dir=output.parent) as folder:
         candidate = Path(folder) / "candidate.epub"
         result, fingerprints = _replace_members(
@@ -675,6 +676,7 @@ def validate_edit(
         )
         if comparison.get("skipped_reading_docs"):
             raise ValueError("Could not verify all spine documents")
+        candidate_identity = file_identity(candidate.stat())
         before = _source_diagnostics(source, report_dir, digest)
         candidate_report = report_dir / f"{phase}.json"
         after = run_epubcheck(candidate, candidate_report)
@@ -688,9 +690,18 @@ def validate_edit(
             "text": preserve_text,
             "links": preserve_links,
         }
-        if result["source_sha256"] != digest or sha256_file(source) != digest:
+        if (
+            result["source_sha256"] != digest
+            or file_identity(source.stat()) != initial
+            or sha256_file(source) != digest
+            or file_identity(source.stat()) != initial
+        ):
             raise ValueError("Source EPUB changed during editing")
-        if sha256_file(candidate) != result["output_sha256"]:
+        if (
+            file_identity(candidate.stat()) != candidate_identity
+            or sha256_file(candidate) != result["output_sha256"]
+            or file_identity(candidate.stat()) != candidate_identity
+        ):
             raise ValueError("Candidate EPUB changed after member verification")
         session = _validation_session.get()
         verified = (

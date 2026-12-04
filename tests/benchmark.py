@@ -42,14 +42,21 @@ def measure(source: Path, operation: str, repeat: int, original_title: str | Non
                 payload = json.loads(result.stdout) if result.stdout.strip() else {}
                 if not isinstance(payload, dict):
                     raise ValueError("Invalid benchmark result")
+                candidate = work / "candidate.epub"
                 status = payload.get("status", payload.get("action", "failed"))
+                if operation == "migrate" and payload.get("structure_checked") is True:
+                    status = "migrate"
                 if not isinstance(status, str):
                     raise ValueError("Invalid benchmark status")
-                valid = (
-                    status in {"pass", "review", "incomplete"}
-                    if operation == "layout"
-                    else status in {"edit", "migrate"} and (work / "candidate.epub").is_file()
-                )
+                if operation == "layout":
+                    valid = (status, result.returncode) in {("pass", 0), ("review", 1), ("incomplete", 1)}
+                else:
+                    valid = (
+                        result.returncode == 0
+                        and status in ({"migrate"} if operation == "migrate" else {"edit", "migrate"})
+                        and candidate.is_file()
+                        and payload.get("candidate_sha256") == sha256_file(candidate)
+                    )
                 trials.append(
                     {
                         "seconds": elapsed,
