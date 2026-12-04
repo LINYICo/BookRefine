@@ -18,7 +18,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NamedTuple, cast
 from urllib.parse import quote, unquote, urlsplit
-from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipExtFile, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipExtFile, ZipFile
 
 from lxml import etree
 
@@ -41,6 +41,8 @@ SVG = "http://www.w3.org/2000/svg"
 MATHML = "http://www.w3.org/1998/Math/MathML"
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 PROTECTION = frozenset({"META-INF/encryption.xml", "META-INF/rights.xml", "META-INF/signatures.xml"})
+LIMIT_ENTRIES = 50_000
+LIMIT_CENTRAL_DIRECTORY = 32 * 1024**2
 LIMIT_MEMBER = 256 * 1024**2
 LIMIT_TOTAL = 2 * 1024**3
 LIMIT_XML = 16 * 1024**2
@@ -125,10 +127,57 @@ def verify_file(path: Path, digest: str, message: str, *, identity: tuple[int, i
         _require(initial == file_identity(path.stat()), message)
 
 
+def _bounded_zip(stream) -> ZipFile:
+    """Bound the central directory before ZipFile allocates its member index."""
+    stream.seek(0, os.SEEK_END)
+    end = stream.tell()
+    stream.seek(max(0, end - 65_557))
+    tail = stream.read(65_557)
+    start = len(tail) - 22
+    if start < 0:
+        raise BadZipFile("Missing ZIP end record")
+    if tail[start:start + 4] != b"PK\x05\x06" or tail[-2:] != b"\0\0":
+        start = tail.rfind(b"PK\x05\x06")
+    if start < 0 or len(tail) - start < 22:
+        raise BadZipFile("Missing ZIP end record")
+    _, disk, directory_disk, disk_count, count, size, offset, _ = struct.unpack_from("<4s4H2IH", tail, start)
+    directory_end = end - len(tail) + start
+    if directory_end >= 20:
+        stream.seek(directory_end - 20)
+        locator = stream.read(20)
+        if locator[:4] == b"PK\x06\x07":
+            _, locator_disk, zip64_offset, disks = struct.unpack("<4sIQI", locator)
+            _require(locator_disk == 0 and disks == 1, "Multi-disk ZIP archives are unsupported")
+            directory_end -= 76
+            _require(directory_end >= 0 and zip64_offset == directory_end, "Invalid ZIP64 end record")
+            stream.seek(directory_end)
+            record = stream.read(56)
+            signature, length, _, _, disk, directory_disk, disk_count, count, size, offset = struct.unpack(
+                "<4sQ2H2I4Q", record
+            )
+            _require(signature == b"PK\x06\x06" and length == 44, "Invalid ZIP64 end record")
+    _require(disk == directory_disk == 0 and disk_count == count, "Multi-disk ZIP archives are unsupported")
+    _require(0 < count <= LIMIT_ENTRIES, "ZIP entry count outside supported limits")
+    _require(0 < size <= LIMIT_CENTRAL_DIRECTORY, "ZIP central directory exceeds size limit")
+    _require(offset + size == directory_end, "Invalid ZIP central directory offset")
+    stream.seek(offset)
+    directory = stream.read(size)
+    position = entries = 0
+    while position < size:
+        if len(directory) - position < 46 or directory[position:position + 4] != b"PK\x01\x02":
+            raise BadZipFile("Invalid ZIP central directory")
+        position += 46 + sum(struct.unpack_from("<3H", directory, position + 28))
+        entries += 1
+        _require(entries <= LIMIT_ENTRIES, "ZIP entry count outside supported limits")
+    _require(position == size and entries == count, "Invalid ZIP central directory entry count")
+    del directory
+    return ZipFile(stream)
+
+
 def check_zip(archive: ZipFile, stream) -> set[str]:
     """Validate EPUB ZIP container safety, mimetype header, uniqueness, and size bounds."""
     infos = archive.infolist()
-    _require(0 < len(infos) <= 50_000, "ZIP entry count outside supported limits")
+    _require(0 < len(infos) <= LIMIT_ENTRIES, "ZIP entry count outside supported limits")
     mime = infos[0]
     _require(mime.filename == "mimetype", "mimetype must be the first ZIP entry")
     _require(
@@ -235,7 +284,7 @@ def serialize(root: etree._Element, *, html: bool = False) -> bytes:
 @contextmanager
 def checked_epub(source: Path) -> Generator[ZipFile]:
     _require(source.is_file(), "Source EPUB must be a regular file")
-    with source.open("rb") as stream, ZipFile(stream) as archive:
+    with source.open("rb") as stream, _bounded_zip(stream) as archive:
         names = check_zip(archive, stream)
         _require(not (protected := protection_entries(names)), f"Protected publication: {', '.join(protected)}")
         yield archive
@@ -393,7 +442,7 @@ def _replace_members(
     _require(bool(replacements or additions or removals), "Member changes must not be empty")
     _require(not (removals & replacements.keys()), "Cannot replace and remove the same member")
 
-    with source.open("rb") as stream, ZipFile(stream) as archive:
+    with source.open("rb") as stream, _bounded_zip(stream) as archive:
         initial = file_identity(os.fstat(stream.fileno()))
         names = check_zip(archive, stream)
         protected = protection_entries(names)
@@ -424,7 +473,7 @@ def _replace_members(
         _require(not dir_targets, f"Cannot replace directory entries: {', '.join(dir_targets)}")
         _require("mimetype" not in replacements, "Replacing mimetype is not permitted")
         final_names = (names - removals) | additions.keys()
-        _require(len(final_names) <= 50_000, "Candidate ZIP entry count exceeds limit")
+        _require(len(final_names) <= LIMIT_ENTRIES, "Candidate ZIP entry count exceeds limit")
         if additions:
             check_portable_paths(final_names)
         expanded_size = sum(
@@ -471,7 +520,7 @@ def _replace_members(
                     out_zip.writestr(name, data, compress_type=ZIP_DEFLATED)
 
             staged.chmod(0o600)
-            with staged.open("rb") as candidate, ZipFile(candidate) as out_zip:
+            with staged.open("rb") as candidate, _bounded_zip(candidate) as out_zip:
                 staged_identity = file_identity(os.fstat(candidate.fileno()))
                 check_zip(out_zip, candidate)
                 if expected_output_version is not None:
@@ -524,7 +573,7 @@ def compare_epubs(
     readings: dict[tuple[str, str, bool], tuple[str | None, str | None]] = {}
     for index, path in enumerate(paths):
         fingerprint = _verified[index] if _verified is not None else None
-        with path.open("rb") as stream, ZipFile(stream) as archive:
+        with path.open("rb") as stream, _bounded_zip(stream) as archive:
             _require(file_identity(os.fstat(stream.fileno())) == identities[index], "EPUB changed during comparison")
             if fingerprint is None:
                 check_zip(archive, stream)

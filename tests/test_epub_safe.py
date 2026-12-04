@@ -3,6 +3,7 @@
 import json
 import os
 import signal
+import struct
 import subprocess
 import sys
 import time
@@ -753,3 +754,37 @@ def test_comparison_rejects_source_changed_while_inspecting_candidate(tmp_path, 
     monkeypatch.setattr(epub_safe, "archive_hashes", inspect)
     with pytest.raises(ValueError, match="EPUB changed during comparison"):
         epub_safe.compare_epubs(source, candidate)
+
+
+def test_central_directory_limits_apply_before_zipfile_allocation(tmp_path, monkeypatch):
+    source = tmp_path / "source.epub"
+    make_bilingual_epub3(source)
+    monkeypatch.setattr(epub_safe, "LIMIT_CENTRAL_DIRECTORY", 1)
+    monkeypatch.setattr(epub_safe, "ZipFile", lambda *_: pytest.fail("Unexpected ZIP allocation"))
+    with pytest.raises(ValueError, match="central directory exceeds size limit"):
+        with epub_safe.checked_epub(source):
+            pytest.fail("Unexpected archive")
+
+
+def test_central_directory_rejects_underreported_entry_count(tmp_path):
+    source = tmp_path / "source.epub"
+    make_bilingual_epub3(source)
+    with source.open("r+b") as stream:
+        stream.seek(-22, os.SEEK_END)
+        record = bytearray(stream.read(22))
+        struct.pack_into("<2H", record, 8, 1, 1)
+        stream.seek(-22, os.SEEK_END)
+        stream.write(record)
+    with pytest.raises(ValueError, match="central directory entry count"):
+        with epub_safe.checked_epub(source):
+            pytest.fail("Unexpected archive")
+
+
+def test_central_directory_accepts_zip64(tmp_path, monkeypatch):
+    import zipfile
+
+    source = tmp_path / "source.epub"
+    monkeypatch.setattr(zipfile, "ZIP64_LIMIT", 128)
+    make_bilingual_epub3(source)
+    with epub_safe.checked_epub(source) as archive:
+        assert "OPS/ch1.xhtml" in archive.namelist()

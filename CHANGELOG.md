@@ -39,6 +39,7 @@
 
 ### Fixes
 
+- Bound ZIP and ZIP64 central directory size and actual entry count before allocating member indexes.
 - Reject ambiguous package sections and report decompression failures through the CLI error contract.
 - Verify benchmark source identity and temporary migrated preview baselines through completion.
 - Reject invalid spine linear flags in layout checks.
