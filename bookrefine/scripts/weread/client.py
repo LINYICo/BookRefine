@@ -57,11 +57,10 @@ class WeReadClient:
             body = json.dumps(payload, allow_nan=False)
         except TypeError, ValueError, RecursionError:
             raise WeReadError("Invalid gateway parameters.") from None
-        escaped_key = json.dumps(self._key)[1:-1]
-        if escaped_key in body:
-            raise WeReadError("Request parameters contain a credential.")
         if len(body) > MAX_REQUEST_BYTES:
             raise WeReadError("Gateway request exceeds the 64 KiB limit.")
+        if json.dumps(self._key)[1:-1] in body:
+            raise WeReadError("Request parameters contain a credential.")
         status = None
         deadline = monotonic() + MAX_REQUEST_SECONDS
 
@@ -148,9 +147,8 @@ class WeReadClient:
             or scope not in SEARCH_SCOPES
         ):
             raise WeReadError("Supply a search term, context and supported book search scope.")
-        return self._page(cursor, count, seen_cursors, keyword=keyword, context=context, scope=scope)
-
-    def _page(self, cursor, count, seen_cursors, **params):
+        if len(keyword) + len(context) > MAX_REQUEST_BYTES:
+            raise WeReadError("Gateway request exceeds the 64 KiB limit.")
         if (count is not None and (type(count) is not int or count < 1)) or (
             cursor is not None and (type(cursor) is not int or cursor < 0)
         ):
@@ -159,25 +157,29 @@ class WeReadClient:
             type(value) is not int or value < 0 for value in seen_cursors
         ):
             raise WeReadError("Cursor history must contain nonnegative integers.")
-        if cursor in seen_cursors:
+        history = set(seen_cursors)
+        if cursor in history:
             raise WeReadError("Requested cursor already appears in pagination history.")
-        data = self._request("/store/search", count=count, maxIdx=cursor, **params)
+        data = self._request("/store/search", count=count, maxIdx=cursor, keyword=keyword, context=context, scope=scope)
         next_cursor = None
-        overview = params.get("scope") == 0 and not cursor and isinstance(data.get("sid"), str) and data["sid"]
+        overview = scope == 0 and not cursor and isinstance(data.get("sid"), str) and data["sid"]
         flag = data.get("hasMore", 0 if overview else None)
         if type(flag) is not int or flag not in (0, 1):
             raise WeReadError("Invalid gateway pagination flag.")
-        if not isinstance(data.get("results"), list):
+        results = data.get("results")
+        if not isinstance(results, list) or any(not isinstance(group, dict) for group in results):
             raise WeReadError("Invalid gateway page contents.")
         if flag:
-            try:
-                books = next(group["books"] for group in reversed(data["results"]) if group.get("books"))
-                next_cursor = books[-1]["searchIdx"]
-            except KeyError, TypeError, IndexError, AttributeError, StopIteration:
-                pass
+            for group in reversed(results):
+                books = group.get("books")
+                if not books:
+                    continue
+                if isinstance(books, list) and isinstance(books[-1], dict):
+                    next_cursor = books[-1].get("searchIdx")
+                break
             if type(next_cursor) is not int or next_cursor <= 0:
                 raise WeReadError("Missing or invalid gateway pagination cursor.")
-            if next_cursor == cursor or next_cursor in seen_cursors:
+            if next_cursor == cursor or next_cursor in history:
                 raise WeReadError("Repeated gateway pagination cursor.")
             if cursor and next_cursor < cursor:
                 raise WeReadError("Gateway pagination cursor moved backwards.")

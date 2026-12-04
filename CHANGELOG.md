@@ -15,6 +15,7 @@
 
 ### Optimizations
 
+- Consolidate the single search pagination path and reject oversized search input before JSON serialization.
 - Remove redundant member-hash branches and reuse layout measurement counts.
 - Release temporary native image objects per raster, reuse page URLs across viewports, and reject undeclared resources before resolving their paths.
 - Hash staged archives through the existing verification handle and share file-integrity checks across editing and delivery.
@@ -32,6 +33,7 @@
 
 ### Fixes
 
+- Reject malformed search result groups even when no further page is available.
 - Reject duplicate manifest resource aliases and invalid XHTML document roots during fidelity checks.
 - Reject cover references to package or container files and missing compiler outputs; resolve raster paths before checking containment.
 - Verify digests against the same opened file identity and reject replacements during hashing, including unchanged edits.

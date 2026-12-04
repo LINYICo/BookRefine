@@ -295,6 +295,21 @@ class TestGateway:
             self.api.book(None)
         self.factory.assert_not_called()
 
+    @pytest.mark.parametrize("results", [[None], ["invalid"], [1]])
+    def test_malformed_terminal_page_is_rejected(self, results):
+        self.reply({"hasMore": 0, "results": results})
+        with pytest.raises(auth.WeReadError, match="Invalid gateway page contents"):
+            self.api.search("k", "ctx")
+
+    def test_oversized_search_rejected_before_serialization(self, monkeypatch):
+        def unexpected(*_args, **_kwargs):
+            pytest.fail("Oversized search should not be serialized")
+
+        monkeypatch.setattr(client.json, "dumps", unexpected)
+        with pytest.raises(auth.WeReadError, match="request exceeds"):
+            self.api.search("book", "x" * client.MAX_REQUEST_BYTES)
+        self.factory.assert_not_called()
+
     def test_malformed_page_flags_and_cursors(self):
         for flag in [False, 1.0, "1", 2]:
             self.reply({"hasMore": flag, "results": [{"books": [{"searchIdx": 2}]}]})
