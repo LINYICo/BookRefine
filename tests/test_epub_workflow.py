@@ -327,3 +327,30 @@ def test_preview_staging_prioritizes_requested_page(tmp_path, monkeypatch):
     assert skipped == ["a.css"]
     assert types == {"z.xhtml": "application/xhtml+xml"}
     assert (stage / "z.xhtml").read_bytes() == b"abcd"
+
+
+def test_landmark_does_not_exempt_body_chapter(tmp_path, monkeypatch):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        nav = archive.read("OPS/nav.xhtml").replace(
+            b"</body>",
+            b'<nav epub:type="landmarks"><ol><li><a epub:type="cover" href="ch1.xhtml">Cover</a></li></ol></nav></body>',
+        )
+    epub_safe.replace_members(source, candidate, {"OPS/nav.xhtml": nav})
+    monkeypatch.setattr(epub_review, "run_native", lambda *_: [])
+    result = check_layout(candidate, ["OPS/ch1.xhtml"])
+    assert result["cover_page"] is None
+
+
+def test_unchanged_cover_skips_native_decode(tmp_path, monkeypatch):
+    from bookrefine.scripts import epub_edit
+
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    image = tmp_path / "cover.png"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        image.write_bytes(archive.read("OPS/cover.png"))
+    monkeypatch.setattr(epub_edit, "run_native", lambda *_: pytest.fail("Unexpected native decoding"))
+    assert replace_cover(source, output, tmp_path / "reports", image) == {"action": "keep"}
+    assert not output.exists()

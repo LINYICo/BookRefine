@@ -14,6 +14,7 @@
 
 ### Optimizations
 
+- Combine ZIP path conflict checks, avoid scanning every chapter to identify the cover, prioritize directly referenced images, and skip native decoding when the selected cover is unchanged.
 - Compare ordered link fingerprints instead of retaining complete link lists in memory, and defer external validation until candidate integrity checks succeed.
 
 - Prioritize selected pages during preview staging, omit unselected XHTML, and sample declared SVG and MathML examples and the largest eligible chapter.
@@ -22,6 +23,7 @@
 
 ### Fixes
 
+- Avoid mutating the shared parsed OPF during migration and edits. Require a verified image-only cover before exempting layout overflow, and report incomplete and review reasons separately.
 - Check candidate structure even when an authorized edit relaxes fidelity, reject stale source digests and oversized candidate archives before validation, and verify archive identity before reusing member hashes.
 
 - Recheck the final candidate digest before delivering a migrated edit and require the expected EPUB package versions during validated changes.

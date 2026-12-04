@@ -17,7 +17,6 @@ from .epub_safe import (
     CheckedPackage,
     image_reference,
     local_reference,
-    local_target,
     required,
     tag,
 )
@@ -61,29 +60,44 @@ def stage_members(
 
 
 def identify_cover(
-    archive: ZipFile, package: str, root: etree._Element, nav: str | None, cover_image: str | None, docs: dict
+    archive: ZipFile,
+    package: str,
+    root: etree._Element,
+    nav: str | None,
+    cover_image: str | None,
+    docs: set[str],
+    fallback: str | None,
 ) -> str | None:
+    if not cover_image:
+        return None
+    candidates: list[str] = []
     if nav:
         doc = epub_safe.parse_xml(epub_safe.read_xml_member(archive, nav))
-        for link in doc.iter(tag(XHTML, "a")):
-            if "cover" in link.get(tag(EPUB, "type"), "").split():
-                member, _ = local_target(nav, link.get("href", ""))
-                if member in docs.values():
-                    return member
+        for landmark in doc.iter(tag(XHTML, "nav")):
+            if "landmarks" not in landmark.get(tag(EPUB, "type"), "").split():
+                continue
+            for link in landmark.iter(tag(XHTML, "a")):
+                if "cover" in link.get(tag(EPUB, "type"), "").split():
+                    target = local_reference(nav, link.get("href", ""))
+                    if target is not None:
+                        candidates.append(target[0])
     for ref in root.findall(f"{tag(OPF, 'guide')}/{tag(OPF, 'reference')}"):
         if ref.get("type") == "cover":
-            member, _ = local_target(package, ref.get("href", ""))
-            if member in docs.values():
-                return member
-    if cover_image:
-        for member in docs.values():
-            doc = epub_safe.parse_xml(epub_safe.read_xml_member(archive, member))
-            body = required(doc.getroot(), tag(XHTML, "body"))
-            if "".join(body.itertext()).strip():
-                continue
-            images = [local_reference(member, href) for node in body.iter() if (href := image_reference(node))]
-            if images == [(cover_image, "")]:
-                return member
+            target = local_reference(package, ref.get("href", ""))
+            if target is not None:
+                candidates.append(target[0])
+    if fallback is not None:
+        candidates.append(fallback)
+    for member in dict.fromkeys(candidates):
+        if member not in docs:
+            continue
+        doc = epub_safe.parse_xml(epub_safe.read_xml_member(archive, member))
+        body = required(doc.getroot(), tag(XHTML, "body"))
+        if any(text.strip() for text in body.itertext()):
+            continue
+        images = [local_reference(member, href) for node in body.iter() if (href := image_reference(node))]
+        if images == [(cover_image, "")]:
+            return member
     return None
 
 
@@ -99,6 +113,8 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         ).strip() == "pre-paginated"
         nav = None
         cover_image = None
+        if len(index.with_property("nav")) > 1 or len(index.with_property("cover-image")) > 1:
+            raise ValueError("Ambiguous navigation or cover-image declaration")
         docs = {}
         files = {}
         blocked = []
@@ -125,18 +141,16 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
                     nav = member
             if "cover-image" in properties:
                 cover_image = member
-        known = set(archive.namelist())
-        cover = identify_cover(
-            archive,
-            package,
-            root,
-            nav if nav in known else None,
-            cover_image,
-            {key: member for key, member in docs.items() if member in known},
-        )
+        known = {info.filename for info in archive.infolist() if not info.is_dir()}
         refs = index.refs
+        first = next((docs[ref.get("idref")] for ref in refs if ref.get("idref") in docs), None)
+        cover = identify_cover(
+            archive, package, root, nav if nav in known else None, cover_image, set(docs.values()) & known, first
+        )
         unsupported_spine = [
-            ref.get("idref", "") for ref in refs if ref.get("idref") not in docs and ref.get("linear") != "no"
+            ref.get("idref", "")
+            for ref in refs
+            if ref.get("linear") != "no" and (ref.get("idref") not in docs or docs[ref.get("idref")] not in known)
         ]
         ordered = [docs[ref.get("idref")] for ref in refs if ref.get("idref") in docs and ref.get("linear") != "no"]
         fixed = {
@@ -150,9 +164,9 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         }
         ordered = [member for member in ordered if member != cover]
         default = [nav, ordered[0], ordered[len(ordered) // 2], ordered[-1]] if ordered else [nav]
-        available_ordered = [member for member in ordered if member in known and member not in fixed]
+        available_ordered = set(ordered) & known - fixed
         if available_ordered:
-            default.append(max(available_ordered, key=lambda name: archive.getinfo(name).file_size))
+            default.append(max(available_ordered, key=lambda name: (archive.getinfo(name).file_size, name)))
         for feature in ("svg", "mathml"):
             special = next(
                 (
@@ -181,12 +195,27 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         excluded = {
             member for member, kind in files.items() if kind == "application/xhtml+xml" and member not in selected
         }
+        # Prioritize directly referenced local images without assuming CSS or SVG
+        # dependency analysis is exhaustive.
+        direct_images: set[str] = set()
+        for member in chosen:
+            if member in fixed or member not in files:
+                continue
+            if archive.getinfo(member).file_size > MAX_RESOURCE_BYTES:
+                continue
+            document = epub_safe.parse_xml(epub_safe.read_xml_member(archive, member))
+            for node in document.iter():
+                if href := image_reference(node):
+                    target = local_reference(member, href)
+                    if target is not None and files.get(target[0]) in RASTER_TYPES:
+                        direct_images.add(target[0])
         for member in excluded:
             files.pop(member)
         priority = list(chosen)
         priority.extend(
             member for member in sorted(files) if files[member] not in RASTER_TYPES and member not in selected
         )
+        priority.extend(sorted(direct_images))
         if cover_image is not None:
             priority.append(cover_image)
         unavailable.extend(stage_members(archive, stage, files, priority=list(dict.fromkeys(priority))))
@@ -209,22 +238,27 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
             "viewport_escapes", False
         )
         item["missing_images"] = sum(not img["loaded"] for img in item.get("images", []))
-    incomplete = (
-        unsupported_spine
-        or skipped
-        or len(checks) != len(VIEWPORT_WIDTHS) * len(chosen)
-        or any(row.get("incomplete") for row in checks)
-    )
-    status = "incomplete" if incomplete else "pass"
-    if status == "pass" and (
-        image_issues
-        or unavailable
-        or blocked
-        or any((row.get("overflow") and row["member"] != cover) or row.get("missing_images") for row in checks)
-    ):
-        status = "review"
+    incomplete_reasons = []
+    if unsupported_spine:
+        incomplete_reasons.append("unsupported_or_missing_spine")
+    if skipped:
+        incomplete_reasons.append("fixed_layout")
+    if len(checks) != len(VIEWPORT_WIDTHS) * len(chosen) or any(row.get("incomplete") for row in checks):
+        incomplete_reasons.append("missing_measurements")
+    review_reasons = []
+    if image_issues:
+        review_reasons.append("image_issues")
+    if unavailable:
+        review_reasons.append("unavailable_resources")
+    if blocked:
+        review_reasons.append("blocked_manifest_resources")
+    if any((row.get("overflow") and row["member"] != cover) or row.get("missing_images") for row in checks):
+        review_reasons.append("layout_issues")
+    status = "incomplete" if incomplete_reasons else "review" if review_reasons else "pass"
     return {
         "status": status,
+        "incomplete_reasons": incomplete_reasons,
+        "review_reasons": review_reasons,
         "checks": checks,
         "coverage": {
             "scope": "explicit" if members else "sampled",

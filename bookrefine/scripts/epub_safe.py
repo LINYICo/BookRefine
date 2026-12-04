@@ -6,7 +6,6 @@ import posixpath
 import re
 import stat
 import struct
-from bisect import bisect_left
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -154,16 +153,6 @@ def check_zip(archive: ZipFile, stream) -> set[str]:
         total_size += info.file_size
         _require(total_size <= LIMIT_TOTAL, "ZIP expanded size exceeds limit")
         names.add(name)
-    ordered_names = sorted(names)
-    for name in ordered_names:
-        if name.endswith("/"):
-            continue
-        prefix = name + "/"
-        index = bisect_left(ordered_names, prefix)
-        _require(
-            index == len(ordered_names) or not ordered_names[index].startswith(prefix),
-            f"ZIP file and directory conflict: {name}",
-        )
     check_portable_paths(names)
     _require(archive.read(mime) == MEDIA_TYPE, "Unexpected mimetype content")
     return names

@@ -1,5 +1,6 @@
 import posixpath
 from collections import Counter
+from copy import deepcopy
 from hashlib import sha256
 from pathlib import Path
 
@@ -144,6 +145,7 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
     replacements = {}
     with epub_safe.checked_package(source, editing=True) as book:
         source, archive, package, root, source_digest = book
+        root = deepcopy(root)
         assert source_digest is not None
         names = set(archive.namelist())
         if root.get("version") != "2.0":

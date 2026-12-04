@@ -23,18 +23,23 @@ def _ensure_distinct_destination(source: Path, destination: Path, label: str) ->
 
 
 class _PathNode:
+    __slots__ = ("spelling", "children", "is_file")
+
     def __init__(self, spelling: str):
         self.spelling = spelling
         self.children: dict[str, _PathNode] = {}
+        self.is_file = False
 
 
 def check_portable_paths(names: set[str]) -> None:
-    """Reject ambiguous spellings, including implicit directory prefixes."""
+    """Reject case, normalization, and file/directory conflicts in one prefix pass."""
     root = _PathNode("")
     for name in sorted(names):
         node = root
         for part in name.removesuffix("/").split("/"):
-            key = normalize("NFD", part.casefold())
+            if node.is_file:
+                raise ValueError(f"ZIP file and directory conflict: {name}")
+            key = normalize("NFD", normalize("NFD", part).casefold())
             child = node.children.get(key)
             if child is None:
                 child = _PathNode(part)
@@ -42,3 +47,10 @@ def check_portable_paths(names: set[str]) -> None:
             elif child.spelling != part:
                 raise ValueError(f"ZIP filesystem path conflict: {name}")
             node = child
+        if name.endswith("/"):
+            if node.is_file:
+                raise ValueError(f"ZIP file and directory conflict: {name}")
+        else:
+            if node.children:
+                raise ValueError(f"ZIP file and directory conflict: {name}")
+            node.is_file = True

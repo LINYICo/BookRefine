@@ -1,5 +1,6 @@
 """Metadata and cover edits using the shared EPUB validation workflow."""
 
+from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -33,14 +34,9 @@ def replace_cover(
         mime = "image/jpeg"
     else:
         raise ValueError("Supply a JPEG or PNG cover")
-    with TemporaryDirectory(prefix="bookrefine-cover-") as folder:
-        stage = Path(folder)
-        (stage / "cover").write_bytes(data)
-        result = run_native("raster", stage, {"cover": mime}, "cover")[0]
-        if result.get("status") != "ok" or result.get("frame_count") != 1:
-            raise ValueError("Cover decoding failed or image exceeds safe decoding limits")
     with epub_safe.checked_package(source, editing=True) as book:
         source, archive, package, root, digest = book
+        root = deepcopy(root)
         assert digest is not None
         if root.get("version") != "3.0":
             raise ValueError("Migrate to EPUB 3 before editing")
@@ -48,16 +44,26 @@ def replace_cover(
         covers = PackageIndex(root).with_property("cover-image")
         if len(covers) != 1:
             raise ValueError("Confirm the intended embedded cover before replacement")
-        member, _ = local_target(package, covers[0].href)
+        member, fragment = local_target(package, covers[0].href)
+        if fragment:
+            raise ValueError("Cover manifest reference must identify a whole image")
         if covers[0].media_type != mime:
             raise ValueError("Supply an image matching the existing cover media type")
         if archive.getinfo(member).file_size == len(data) and data == archive.read(member):
+            if epub_safe.sha256_file(source) != digest:
+                raise ValueError("Source EPUB changed during editing")
             return {"action": "keep"}
         set_modified(metadata)
         replacements = {member: data}
         updated_package = serialize(root)
         if archive.read(package) != updated_package:
             replacements[package] = updated_package
+    with TemporaryDirectory(prefix="bookrefine-cover-") as folder:
+        stage = Path(folder)
+        (stage / "cover").write_bytes(data)
+        result = run_native("raster", stage, {"cover": mime}, "cover")[0]
+        if result.get("status") != "ok" or result.get("frame_count") != 1:
+            raise ValueError("Cover decoding failed or image exceeds safe decoding limits")
     result = epub_safe.validate_edit(
         source, output, report_dir, "cover", digest, replacements, allow_existing_diagnostics=allow_existing_diagnostics
     )
@@ -81,6 +87,7 @@ def edit_metadata(
         raise ValueError("Supply verified, nonempty metadata fields")
     with epub_safe.checked_package(source, editing=True) as book:
         source, archive, package, root, digest = book
+        root = deepcopy(root)
         assert digest is not None
         if root.get("version") != "3.0":
             raise ValueError("Migrate to EPUB 3 before editing")
@@ -98,6 +105,8 @@ def edit_metadata(
             node.text = value
             changed = True
         if not changed:
+            if epub_safe.sha256_file(source) != digest:
+                raise ValueError("Source EPUB changed during editing")
             return {"action": "keep"}
         set_modified(metadata)
         replacements = {package: serialize(root)}
