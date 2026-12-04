@@ -503,3 +503,27 @@ def test_fixed_layout_page_does_not_use_staging_budget(tmp_path, monkeypatch):
     result = check_layout(candidate, ["OPS/ch1.xhtml"])
     assert result["status"] == "incomplete"
     assert result["skipped_fixed_layout"] == ["OPS/ch1.xhtml"]
+
+
+@pytest.mark.parametrize("element", ["manifest", "spine"])
+def test_ambiguous_package_sections_are_rejected(tmp_path, element):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        opf = archive.read("OPS/package.opf").replace(b"</package>", f"<{element}/></package>".encode())
+    epub_safe.replace_members(source, candidate, {"OPS/package.opf": opf})
+    with pytest.raises(ValueError, match="Expected one OPF manifest and spine"):
+        check_layout(candidate, ["OPS/ch1.xhtml"])
+
+
+def test_cli_reports_decompression_error(tmp_path, monkeypatch, capsys):
+    from zlib import error as DecompressionError
+
+    def fail(*_args):
+        raise DecompressionError("Invalid compressed EPUB data")
+
+    monkeypatch.setattr("bookrefine.scripts.epub_workflow.layout_book", fail)
+    assert main(["layout", str(tmp_path / "source.epub")]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert json.loads(captured.err) == {"error": "Invalid compressed EPUB data"}

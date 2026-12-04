@@ -582,7 +582,8 @@ def compare_epubs(
             report["inspected_reading_docs"] = sorted(inspected)
         changes = sorted(member for member in inspected if old.get(member) != new.get(member))
         report[f"reading_{label}_changes"] = changes
-        _require(not changes, f"{message} changed in: {', '.join(changes)}")
+        if changes:
+            raise ValueError(f"{message} changed in: {', '.join(changes)}")
     for label, actual, expected in (
         ("Added members", added, expected_added),
         ("Removed members", removed, expected_removed),
@@ -590,8 +591,8 @@ def compare_epubs(
     ):
         if expected is None and label != "Changed members" and expected_changed is not None:
             _require(not actual, f"Unexpected {label.lower()}: {actual}")
-        elif expected is not None:
-            _require(set(actual) == expected, f"{label} {actual} differ from authorized scope {sorted(expected)}")
+        elif expected is not None and set(actual) != expected:
+            raise ValueError(f"{label} {actual} differ from authorized scope {sorted(expected)}")
     return report
 
 

@@ -15,6 +15,7 @@
 
 ### Optimizations
 
+- Iterate manifest and spine children directly and avoid formatting successful comparison diagnostics.
 - Share subprocess environment isolation directly and use one benchmark acceptance condition.
 - Collect reading-order layout metadata in one pass and omit selected fixed-layout pages from preview staging.
 - Reject invalid or protected containers before hashing and preflight cumulative migration input size before transforming any chapters.
@@ -38,6 +39,7 @@
 
 ### Fixes
 
+- Reject ambiguous package sections and report decompression failures through the CLI error contract.
 - Verify benchmark source identity and temporary migrated preview baselines through completion.
 - Reject invalid spine linear flags in layout checks.
 - Validate native preview members before compilation and enforce individual migrated XML output size limits.

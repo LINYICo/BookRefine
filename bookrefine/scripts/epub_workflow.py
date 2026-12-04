@@ -5,6 +5,7 @@ from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile
+from zlib import error as DecompressionError
 
 from lxml import etree
 
@@ -104,12 +105,22 @@ def main(argv=None):
                 if args.command == "replace-cover"
                 else partial(
                     edit_metadata,
-                    fields={name: getattr(args, name) for name in METADATA_FIELDS if getattr(args, name) is not None},
+                    fields={name: value for name in METADATA_FIELDS if (value := getattr(args, name)) is not None},
                     allow_existing_diagnostics=args.allow_existing_diagnostics,
                 )
             )
             result = edit_book(args.source, args.output, args.reports, operation)
-    except (ValueError, OSError, BadZipFile, KeyError, TypeError, etree.XMLSyntaxError) as error:
+    except (
+        ValueError,
+        OSError,
+        BadZipFile,
+        EOFError,
+        DecompressionError,
+        NotImplementedError,
+        KeyError,
+        TypeError,
+        etree.XMLSyntaxError,
+    ) as error:
         print_error(error)
         return 1
     print(json.dumps(result, ensure_ascii=False))
