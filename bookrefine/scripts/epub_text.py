@@ -10,7 +10,17 @@ from lxml import etree
 from .epub_paths import _require
 
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
-_LINK_ATTRIBUTES = frozenset({"id", "href", "src", "{http://www.w3.org/1999/xlink}href"})
+_LINK_ATTRIBUTES = frozenset(
+    {
+        "id", "href", "src", "srcset", "poster",
+        "{http://www.w3.org/1999/xlink}href",
+        "{http://www.w3.org/XML/1998/namespace}id",
+        "{http://www.w3.org/XML/1998/namespace}base",
+    }
+)
+_XHTML_BASE = "{http://www.w3.org/1999/xhtml}base"
+_XHTML_HEAD = "{http://www.w3.org/1999/xhtml}head"
+_XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"
 
 _BLOCK_TAGS = frozenset(
     {
@@ -108,12 +118,30 @@ def _hash_reading_text(body: etree._Element) -> str:
 def _hash_reading_links(body: etree._Element) -> str:
     """Hash ordered link records without retaining all attributes in memory."""
     digest = sha256()
+
+    def record(element: etree._Element, attribute: str, value: str) -> None:
+        encoded = json.dumps([element.tag, attribute, value], ensure_ascii=True, separators=(",", ":"))
+        digest.update(encoded.encode("ascii"))
+        digest.update(b"\n")
+
+    root = body.getparent()
+    if root is not None:
+        if (base := root.get(_XML_BASE)) is not None:
+            record(root, _XML_BASE, base)
+        head = root.find(_XHTML_HEAD)
+        if head is not None:
+            if (base := head.get(_XML_BASE)) is not None:
+                record(head, _XML_BASE, base)
+            for element in head.iter(_XHTML_BASE):
+                for attribute in ("href", _XML_BASE):
+                    if (value := element.get(attribute)) is not None:
+                        record(element, attribute, value)
     for element in body.iter():
         _require(not isinstance(element, etree._Entity), "Unresolved entity prevents reading-link comparison")
+        if not isinstance(element.tag, str):
+            continue
         for attribute in sorted(_LINK_ATTRIBUTES.intersection(element.attrib)):
             value = element.get(attribute)
-            if value:
-                record = json.dumps([element.tag, attribute, value], ensure_ascii=True, separators=(",", ":"))
-                digest.update(record.encode("ascii"))
-                digest.update(b"\n")
+            if value or (attribute == _XML_BASE and value is not None):
+                record(element, attribute, value)
     return digest.hexdigest()

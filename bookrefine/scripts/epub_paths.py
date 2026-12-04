@@ -1,6 +1,7 @@
 """Portable EPUB staging and destination checks."""
 
 import os
+from functools import lru_cache
 from pathlib import Path
 from unicodedata import normalize
 
@@ -38,13 +39,17 @@ class _PathNode:
 
 def check_portable_paths(names: set[str]) -> None:
     """Reject case, normalization, and file/directory conflicts in one prefix pass."""
+    @lru_cache(maxsize=4096)
+    def normalized(part: str) -> str:
+        return normalize("NFD", normalize("NFD", part).casefold())
+
     root = _PathNode("")
     for name in sorted(names):
         node = root
         for part in name.removesuffix("/").split("/"):
             if node.is_file:
                 raise ValueError(f"ZIP file and directory conflict: {name}")
-            key = normalize("NFD", normalize("NFD", part).casefold())
+            key = normalized(part)
             child = node.children.get(key)
             if child is None:
                 child = _PathNode(part)

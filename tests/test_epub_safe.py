@@ -714,3 +714,25 @@ def test_fidelity_requires_xhtml_document_root(tmp_path):
     epub_safe.replace_members(source, candidate, {"OPS/ch1.xhtml": chapter})
     with pytest.raises(ValueError, match="Invalid spine XHTML document"):
         epub_safe.compare_epubs(source, candidate, preserve_text=True)
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        (b'<html ', b'<html xml:base="other/" '),
+        (b"</head>", b'<base href="other/"/></head>'),
+        (b'src="figure.png"', b'src="figure.png" srcset="other.png 2x"'),
+        (b'id="fn1"', b'id="fn1" xml:id="other"'),
+        (b'<body>', b'<body xml:base="other/">'),
+    ],
+)
+def test_link_fidelity_includes_base_and_resource_attributes(tmp_path, old, new):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    member = "OPS/ch1.xhtml"
+    with ZipFile(source) as archive:
+        chapter = archive.read(member)
+    assert old in chapter
+    epub_safe.replace_members(source, candidate, {member: chapter.replace(old, new, 1)})
+    with pytest.raises(ValueError, match="Reading links or link targets changed"):
+        epub_safe.compare_epubs(source, candidate, preserve_links=True)

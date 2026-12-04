@@ -15,6 +15,7 @@
 
 ### Optimizations
 
+- Reuse bounded path-component normalization results and defer addition hashing until archive size checks succeed.
 - Consolidate the single search pagination path and reject oversized search input before JSON serialization.
 - Remove redundant member-hash branches and reuse layout measurement counts.
 - Release temporary native image objects per raster, reuse page URLs across viewports, and reject undeclared resources before resolving their paths.
@@ -33,6 +34,7 @@
 
 ### Fixes
 
+- Preserve link-base declarations, XML identifiers, and alternate image resource references during link fidelity checks.
 - Reject malformed search result groups even when no further page is available.
 - Reject duplicate manifest resource aliases and invalid XHTML document roots during fidelity checks.
 - Reject cover references to package or container files and missing compiler outputs; resolve raster paths before checking containment.

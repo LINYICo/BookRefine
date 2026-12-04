@@ -411,7 +411,6 @@ def _replace_members(
             not (removals & ({CONTAINER, "mimetype"} | PROTECTION)), "Cannot remove container or protection entries"
         )
         _require(not any(archive.getinfo(name).is_dir() for name in removals), "Cannot remove directory entries")
-        added = {name: sha256(data).hexdigest() for name, data in additions.items()}
         protected = protection_entries(names)
         _require(not protected, f"Protected publication: {', '.join(protected)}")
         if expected_source_version is not None:
@@ -437,6 +436,7 @@ def _replace_members(
 
         for name, data in replacements.items():
             _require(len(data) <= LIMIT_MEMBER, f"Replacement exceeds size limit: {name}")
+        added = {name: sha256(data).hexdigest() for name, data in additions.items()}
         before = {name: member_hash(archive, name) for name in replacements.keys() | removals}
         changed = {
             name: digest
