@@ -471,3 +471,35 @@ def test_native_request_rejects_undeclared_or_duplicate_members(tmp_path, monkey
     with pytest.raises(ValueError, match="requires XHTML"):
         run_native("layout", tmp_path, {"cover.png": "image/png"}, "cover.png")
     assert run_native("layout", tmp_path, {"cover.png": "image/png"}) == []
+
+
+def test_layout_rejects_invalid_linear_flag(tmp_path, monkeypatch):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        opf = archive.read("OPS/package.opf").replace(b'idref="ch1"', b'idref="ch1" linear="invalid"')
+    epub_safe.replace_members(source, candidate, {"OPS/package.opf": opf})
+    monkeypatch.setattr(epub_review, "run_native", lambda *_: pytest.fail("Unexpected native rendering"))
+    with pytest.raises(ValueError, match="Invalid spine linear flag"):
+        check_layout(candidate, ["OPS/ch1.xhtml"])
+
+
+def test_fixed_layout_page_does_not_use_staging_budget(tmp_path, monkeypatch):
+    source, candidate = tmp_path / "source.epub", tmp_path / "candidate.epub"
+    make_bilingual_epub3(source)
+    with ZipFile(source) as archive:
+        opf = archive.read("OPS/package.opf").replace(
+            b'idref="ch1"', b'idref="ch1" properties="rendition:layout-pre-paginated"'
+        )
+    epub_safe.replace_members(source, candidate, {"OPS/package.opf": opf})
+
+    def inspect(mode, stage, types, *members):
+        assert mode == "raster"
+        assert "OPS/ch1.xhtml" not in types
+        assert not (stage / "OPS/ch1.xhtml").exists()
+        return []
+
+    monkeypatch.setattr(epub_review, "run_native", inspect)
+    result = check_layout(candidate, ["OPS/ch1.xhtml"])
+    assert result["status"] == "incomplete"
+    assert result["skipped_fixed_layout"] == ["OPS/ch1.xhtml"]

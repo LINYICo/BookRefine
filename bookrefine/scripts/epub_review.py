@@ -155,26 +155,29 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         refs = index.refs
         if not refs:
             raise ValueError("Empty spine in OPF package")
-        first = next((docs[ref.get("idref")] for ref in refs if ref.get("idref") in docs), None)
+        if any(ref.get("linear", "yes") not in {"yes", "no"} for ref in refs):
+            raise ValueError("Invalid spine linear flag")
+        first = next((docs[idref] for ref in refs if (idref := ref.get("idref", "")) in docs), None)
         cover = identify_cover(
             archive, package, root, nav if nav in known else None, cover_image, set(docs.values()) & known, first
         )
-        unsupported_spine = [
-            ref.get("idref", "")
-            for ref in refs
-            if ref.get("linear") != "no" and (ref.get("idref") not in docs or docs[ref.get("idref")] not in known)
-        ]
-        ordered = [docs[ref.get("idref")] for ref in refs if ref.get("idref") in docs and ref.get("linear") != "no"]
-        fixed = {
-            docs[ref.get("idref")]
-            for ref in refs
-            if ref.get("idref") in docs
-            and (
-                "rendition:layout-pre-paginated" in ref.get("properties", "").split()
-                or (fixed_default and "rendition:layout-reflowable" not in ref.get("properties", "").split())
-            )
-        }
-        ordered = [member for member in ordered if member != cover]
+        unsupported_spine: list[str] = []
+        ordered: list[str] = []
+        fixed: set[str] = set()
+        for ref in refs:
+            idref = ref.get("idref", "")
+            member = docs.get(idref)
+            if ref.get("linear", "yes") == "yes":
+                if member not in known:
+                    unsupported_spine.append(idref)
+                if member is not None and member != cover:
+                    ordered.append(member)
+            if member is not None:
+                properties = ref.get("properties", "").split()
+                if "rendition:layout-pre-paginated" in properties or (
+                    fixed_default and "rendition:layout-reflowable" not in properties
+                ):
+                    fixed.add(member)
         if members:
             chosen = list(dict.fromkeys(members))
         else:
@@ -229,8 +232,8 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
                         continue
                     if target is not None and files.get(target[0]) in RASTER_TYPES:
                         direct_images.add(target[0])
-        for member in excluded:
-            files.pop(member)
+        for member in excluded | (selected & fixed):
+            files.pop(member, None)
         priority = [*chosen, *sorted(direct_images)]
         priority.extend(
             member for member in sorted(files) if files[member] not in RASTER_TYPES and member not in selected

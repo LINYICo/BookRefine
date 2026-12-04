@@ -15,6 +15,7 @@
 
 ### Optimizations
 
+- Collect reading-order layout metadata in one pass and omit selected fixed-layout pages from preview staging.
 - Reject invalid or protected containers before hashing and preflight cumulative migration input size before transforming any chapters.
 - Bound generated navigation names, reuse manifest indexes, and release each migrated XHTML tree before parsing the next document.
 - Reuse bounded path-component normalization results and defer addition hashing until archive size checks succeed.
@@ -36,6 +37,7 @@
 
 ### Fixes
 
+- Reject invalid spine linear flags in layout checks.
 - Validate native preview members before compilation and enforce individual migrated XML output size limits.
 - Check both archive identities throughout comparisons, carry source identity from edit preparation into validation, and verify the original EPUB 2 after temporary layout migration.
 - Reject fragmented NCX and XHTML manifest references and invalid legacy cover media types during migration.
