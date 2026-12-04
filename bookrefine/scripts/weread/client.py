@@ -3,6 +3,7 @@
 import http.client
 import json
 from contextlib import closing
+from time import monotonic
 
 from .auth import WeReadError, checked_key
 
@@ -11,6 +12,8 @@ PATH = "/api/agent/gateway"
 SKILL_VERSION = "1.0.6"
 SEARCH_SCOPES = (0, 6, 10, 14, 16)
 MAX_RESPONSE_BYTES = 8 * 1024**2
+MAX_REQUEST_SECONDS = 45
+READ_CHUNK_BYTES = 64 * 1024
 
 
 class WeReadClient:
@@ -30,13 +33,21 @@ class WeReadClient:
         if escaped_key in body:
             raise WeReadError("Request parameters contain a credential.")
         status = None
+        deadline = monotonic() + MAX_REQUEST_SECONDS
+
+        def check_deadline() -> None:
+            if monotonic() >= deadline:
+                raise TimeoutError("Gateway request exceeded elapsed time budget")
+
         try:
             with closing(http.client.HTTPSConnection(HOST, timeout=15)) as connection:
                 connection.set_debuglevel(0)
                 connection.request(
                     "POST", PATH, body, {"Authorization": f"Bearer {self._key}", "Content-Type": "application/json"}
                 )
+                check_deadline()
                 with closing(connection.getresponse()) as response:
+                    check_deadline()
                     status = response.status
                     if status in (401, 403):
                         raise WeReadError("Authentication or access denied.")
@@ -59,9 +70,16 @@ class WeReadClient:
                             raise WeReadError("Invalid gateway Content-Length.") from None
                         if length > MAX_RESPONSE_BYTES:
                             raise WeReadError("Gateway response exceeds the 8 MiB limit.")
-                    raw = response.read(MAX_RESPONSE_BYTES + 1)
-                    if len(raw) > MAX_RESPONSE_BYTES:
-                        raise WeReadError("Gateway response exceeds the 8 MiB limit.")
+                    raw = bytearray()
+                    while True:
+                        check_deadline()
+                        chunk = response.read1(min(READ_CHUNK_BYTES, MAX_RESPONSE_BYTES + 1 - len(raw)))
+                        check_deadline()
+                        if not chunk:
+                            break
+                        raw.extend(chunk)
+                        if len(raw) > MAX_RESPONSE_BYTES:
+                            raise WeReadError("Gateway response exceeds the 8 MiB limit.")
                     if length is not None and len(raw) != length:
                         raise WeReadError("Incomplete gateway response.")
             data = json.loads(raw)

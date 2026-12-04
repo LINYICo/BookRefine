@@ -1,6 +1,7 @@
 import io
 import json
 import os
+from itertools import cycle
 from unittest.mock import Mock, patch
 
 import pytest
@@ -78,7 +79,7 @@ class TestGateway:
         self.factory = factory
 
     def reply(self, value):
-        self.response.read.return_value = json.dumps(value).encode()
+        self.response.read1.side_effect = cycle([json.dumps(value).encode(), b""])
 
     def check_request(self, name, **params):
         self.factory.assert_called_with("i.weread.qq.com", timeout=15)
@@ -136,7 +137,7 @@ class TestGateway:
             self.api.search("k", "ctx", scope=14, count=1)
 
     def test_http_and_transport_errors(self):
-        self.response.read.return_value = b"unavailable"
+        self.response.read1.side_effect = cycle([b"unavailable", b""])
         for status, message in [(403, "denied"), (401, "denied"), (429, "Rate limited"), (302, "302"), (503, "503")]:
             self.response.status = status
             with pytest.raises(auth.WeReadError, match=message):
@@ -153,12 +154,32 @@ class TestGateway:
             self.api.book("123")
         assert self.connection.request.call_count == 8
 
+    def test_response_reading_stops_after_elapsed_budget(self, monkeypatch):
+        clock = [0.0]
+        monkeypatch.setattr(client, "monotonic", lambda: clock[0])
+
+        def slow_read(_size):
+            clock[0] = client.MAX_REQUEST_SECONDS + 1
+            return b"{"
+
+        self.response.read1.side_effect = slow_read
+        with pytest.raises(auth.WeReadError, match="timed out"):
+            self.api.book("123")
+        self.response.close.assert_called_once()
+        self.connection.close.assert_called_once()
+
+    def test_upgrade_notice_is_nonblocking(self):
+        response = {"results": [], "hasMore": 0, "upgrade_info": {"version": "fixture"}}
+        self.reply(response)
+        assert self.api.search("book", "Find book")["data"] == response
+        assert self.connection.request.call_count == 1
+
     def test_oversized_content_length_rejected_before_reading(self, monkeypatch):
         monkeypatch.setattr(client, "MAX_RESPONSE_BYTES", 12)
         self.response.getheader.side_effect = {"Content-Length": "13"}.get
         with pytest.raises(auth.WeReadError, match="response exceeds"):
             self.api.book("123")
-        self.response.read.assert_not_called()
+        self.response.read1.assert_not_called()
         self.response.close.assert_called_once()
 
     @pytest.mark.parametrize(
@@ -206,7 +227,7 @@ class TestGateway:
             b'{"errcode":-17}',
             json.dumps({"books": [{"title": KEY}]}).encode(),
         ]:
-            self.response.read.return_value = raw
+            self.response.read1.side_effect = cycle([raw, b""])
             with pytest.raises(auth.WeReadError) as caught:
                 self.api.book("123")
             assert KEY not in str(caught.value)

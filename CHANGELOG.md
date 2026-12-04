@@ -5,6 +5,7 @@
 ### Improvements
 
 - Report sampled layout coverage, fixed-layout resources, raster coverage, and unverified rendering features explicitly.
+- Preserve nonblocking WeChat Reading gateway upgrade notices and document official search context handling.
 - Add explicit idle maintenance for stale native helper caches, preserving recent helpers and Keychain items.
 - Share the OPF manifest and spine index across migration, editing, preview, and fidelity checks.
 - Separate EPUBCheck, reading-text fingerprints, metadata and cover edits, and the native preview protocol into focused modules. Preserve existing workflow entry points.
@@ -19,6 +20,7 @@
 ### Security
 
 - Reject EPUB paths that collide under conservative case folding or Unicode normalization, including conflicting directory prefixes.
+- Check the WeChat Reading request elapsed budget between network operations and bounded response chunks.
 - Remove injected WeChat Reading credentials from EPUBCheck subprocess environments.
 
 ### Removed

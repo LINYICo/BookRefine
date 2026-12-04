@@ -501,7 +501,7 @@ with patch.object(client.http.client, "HTTPSConnection") as connect:
     response = connect.return_value.getresponse.return_value
     response.status = 200
     response.getheader.return_value = None
-    response.read.return_value = b'{"title":"Offline fixture"}'
+    response.read1.side_effect = [b'{"title":"Offline fixture"}', b""]
     raise SystemExit(cli.main(["book", "123"]))
 """
     result = subprocess.run(

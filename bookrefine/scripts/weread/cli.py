@@ -39,8 +39,10 @@ def main(argv=None):
                 auth.clear_key()
                 result = {"cleared": "macOS Keychain", "environment_present": "WEREAD_API_KEY" in os.environ}
             else:
-                WeReadClient(auth.read_key()).search("book", "Verify book search access", count=1)
+                verification = WeReadClient(auth.read_key()).search("book", "Verify book search access", count=1)
                 result = {"verified": True}
+                if "upgrade_info" in verification["data"]:
+                    result["upgrade_info"] = verification["data"]["upgrade_info"]
         else:
             result = getattr(WeReadClient(auth.read_key()), command)(**params)
     except auth.WeReadError as exc:
