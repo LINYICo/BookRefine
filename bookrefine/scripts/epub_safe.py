@@ -162,15 +162,14 @@ def protection_entries(names: set[str]) -> list[str]:
     return sorted(PROTECTION & names)
 
 
+def member_hash(archive: ZipFile, name: str) -> str:
+    with archive.open(name) as handle:
+        return file_digest(cast("ZipExtFile", handle), "sha256").hexdigest()
+
+
 def archive_hashes(archive: ZipFile) -> dict[str, str]:
-    """Return SHA-256 digests for all file members in the archive, ignoring empty directory entries."""
-    result: dict[str, str] = {}
-    for info in archive.infolist():
-        if info.is_dir():
-            continue
-        with archive.open(info) as handle:
-            result[info.filename] = file_digest(cast("ZipExtFile", handle), "sha256").hexdigest()
-    return result
+    """Hash file members, excluding empty directories."""
+    return {info.filename: member_hash(archive, info.filename) for info in archive.infolist() if not info.is_dir()}
 
 
 def tag(namespace: str, name: str) -> str:
@@ -204,14 +203,10 @@ def single_package(archive: ZipFile) -> tuple[str, etree._Element]:
 
 
 def local_target(base: str, href: str) -> tuple[str, str]:
-    url = urlsplit(href)
-    path = unquote(url.path, errors="strict")
-    if url.scheme or url.netloc or url.query or path.startswith("/") or not href:
+    target = local_reference(base, href)
+    if target is None:
         raise ValueError("Expected a local EPUB reference")
-    member = posixpath.normpath(posixpath.join(posixpath.dirname(base), path)) if path else base
-    if not safe_member(member):
-        raise ValueError("EPUB reference escapes the archive")
-    return member, unquote(url.fragment, errors="strict")
+    return target
 
 
 def relative_target(base: str, target: tuple[str, str]) -> str:
@@ -268,7 +263,12 @@ def local_reference(base: str, href: str) -> tuple[str, str] | None:
     url = urlsplit(href)
     if url.scheme or url.netloc:
         return None
-    return local_target(base, href)
+    path = unquote(url.path, errors="strict")
+    if url.query or path.startswith("/") or not href:
+        raise ValueError("Expected a local EPUB reference")
+    member = posixpath.normpath(posixpath.join(posixpath.dirname(base), path)) if path else base
+    _require(safe_member(member), "EPUB reference escapes the archive")
+    return member, unquote(url.fragment, errors="strict")
 
 
 def image_reference(node: etree._Element) -> str | None:
@@ -433,18 +433,14 @@ def _replace_members(
         ) + sum(map(len, additions.values()))
         _require(expanded_size <= LIMIT_TOTAL, "Candidate ZIP expanded size exceeds limit")
 
-        before: dict[str, str] = {}
-        changed: dict[str, str] = {}
         for name, data in replacements.items():
             _require(len(data) <= LIMIT_MEMBER, f"Replacement exceeds size limit: {name}")
-            with archive.open(name) as member:
-                before[name] = file_digest(cast("ZipExtFile", member), "sha256").hexdigest()
-            digest = sha256(data).hexdigest()
-            if before[name] != digest:
-                changed[name] = digest
-        for name in removals:
-            with archive.open(name) as member:
-                before[name] = file_digest(cast("ZipExtFile", member), "sha256").hexdigest()
+        before = {name: member_hash(archive, name) for name in replacements.keys() | removals}
+        changed = {
+            name: digest
+            for name, data in replacements.items()
+            if (digest := sha256(data).hexdigest()) != before[name]
+        }
         _require(bool(changed or added or removals), "Replacement bytes match the source EPUB")
 
         with TemporaryDirectory(prefix=".bookrefine-", dir=output.parent) as tmp:
@@ -564,36 +560,28 @@ def compare_epubs(
         _require(report["spine_unchanged"], "Reading order or page progression changed")
     if preserve_text or preserve_links:
         report["skipped_reading_docs"] = sorted(set(src_skipped) | set(cand_skipped))
-    if preserve_text:
-        report["inspected_reading_docs"] = sorted(src_text.keys() | cand_text.keys())
-        _require(
-            bool(src_text) and bool(cand_text),
-            "No inspectable spine XHTML reading documents found for text fidelity check",
-        )
-        text_changes = sorted(m for m in src_text.keys() | cand_text.keys() if src_text.get(m) != cand_text.get(m))
-        report["reading_text_changes"] = text_changes
-        _require(not text_changes, f"Reading text or block structure changed in: {', '.join(text_changes)}")
-    if preserve_links:
-        link_changes = sorted(m for m in src_links.keys() | cand_links.keys() if src_links.get(m) != cand_links.get(m))
-        report["reading_link_changes"] = link_changes
-        _require(bool(src_links) and bool(cand_links), "No inspectable spine XHTML links")
-        _require(not link_changes, f"Reading links or link targets changed in: {', '.join(link_changes)}")
-    if expected_added is not None:
-        _require(set(added) == expected_added, f"Added members {added} differ from expected {sorted(expected_added)}")
-    if expected_removed is not None:
-        _require(
-            set(removed) == expected_removed,
-            f"Removed members {removed} differ from expected {sorted(expected_removed)}",
-        )
-    if expected_changed is not None:
-        if expected_added is None:
-            _require(not added, f"Unexpected added members: {added}")
-        if expected_removed is None:
-            _require(not removed, f"Unexpected removed members: {removed}")
-        _require(
-            set(changed) == expected_changed,
-            f"Changed members {changed} differ from authorized scope {sorted(expected_changed)}",
-        )
+    for enabled, label, old, new, message in (
+        (preserve_text, "text", src_text, cand_text, "Reading text or block structure"),
+        (preserve_links, "link", src_links, cand_links, "Reading links or link targets"),
+    ):
+        if not enabled:
+            continue
+        _require(bool(old) and bool(new), f"No inspectable spine XHTML {label} for fidelity check")
+        inspected = old.keys() | new.keys()
+        if label == "text":
+            report["inspected_reading_docs"] = sorted(inspected)
+        changes = sorted(member for member in inspected if old.get(member) != new.get(member))
+        report[f"reading_{label}_changes"] = changes
+        _require(not changes, f"{message} changed in: {', '.join(changes)}")
+    for label, actual, expected in (
+        ("Added members", added, expected_added),
+        ("Removed members", removed, expected_removed),
+        ("Changed members", changed, expected_changed),
+    ):
+        if expected is None and label != "Changed members" and expected_changed is not None:
+            _require(not actual, f"Unexpected {label.lower()}: {actual}")
+        elif expected is not None:
+            _require(set(actual) == expected, f"{label} {actual} differ from authorized scope {sorted(expected)}")
     return report
 
 

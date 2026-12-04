@@ -16,6 +16,8 @@
 
 ### Optimizations
 
+- Share member hashing and fidelity comparison logic, parse EPUB references once, and compare migrated XHTML bytes directly rather than hashing both copies.
+
 - Inspect gateway JSON values directly instead of serializing the entire response again.
 - Combine ZIP path conflict checks, avoid scanning every chapter to identify the cover, prioritize directly referenced images, and skip native decoding when the selected cover is unchanged.
 - Compare ordered link fingerprints instead of retaining complete link lists in memory, and defer external validation until candidate integrity checks succeed.

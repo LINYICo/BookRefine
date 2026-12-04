@@ -1,7 +1,6 @@
 import posixpath
 from collections import Counter
 from copy import deepcopy
-from hashlib import sha256
 from pathlib import Path
 
 from lxml import etree
@@ -72,7 +71,21 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
     heading = "目录" if language.lower().split("-")[0] == "zh" else "Contents"
     etree.SubElement(etree.SubElement(root, tag(XHTML, "head")), tag(XHTML, "title")).text = heading
     body = etree.SubElement(root, tag(XHTML, "body"))
-    toc = etree.SubElement(body, tag(XHTML, "nav"), {tag(EPUB, "type"): "toc"})
+    def nav_section(role, hidden=False):
+        attributes = {tag(EPUB, "type"): role}
+        if hidden:
+            attributes["hidden"] = "hidden"
+        return etree.SubElement(body, tag(XHTML, "nav"), attributes)
+
+    def add_link(listing, target, label, role=None):
+        attributes = {"href": relative_target(nav_path, target)}
+        if role:
+            attributes[tag(EPUB, "type")] = role
+        entry = etree.SubElement(listing, tag(XHTML, "li"))
+        etree.SubElement(entry, tag(XHTML, "a"), attributes).text = label
+        return entry
+
+    toc = nav_section("toc")
     etree.SubElement(toc, tag(XHTML, "h1")).text = heading
     head = required(ncx, tag(NCX, "head"))
     identities = head.findall(f"{tag(NCX, 'meta')}[@name='dtb:uid']")
@@ -105,37 +118,29 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
             target = checked_target(ncx_path, href)
             point.set("playOrder", str(order.setdefault(target, len(order) + 1)))
             labels.setdefault(target[0], label)
-            entry = etree.SubElement(listing, tag(XHTML, "li"))
-            etree.SubElement(entry, tag(XHTML, "a"), href=relative_target(nav_path, target)).text = label
-            add_points(point, entry)
+            add_points(point, add_link(listing, target, label))
 
     add_points(required(ncx, tag(NCX, "navMap")), toc)
     if not len(toc.findall(tag(XHTML, "ol"))):
         raise ValueError("NCX has no navigation points")
     pages = list(ncx.iter(tag(NCX, "pageTarget")))
     if pages:
-        page_nav = etree.SubElement(body, tag(XHTML, "nav"), {tag(EPUB, "type"): "page-list", "hidden": "hidden"})
-        listing = etree.SubElement(page_nav, tag(XHTML, "ol"))
+        listing = etree.SubElement(nav_section("page-list", hidden=True), tag(XHTML, "ol"))
         for page in pages:
             label = page.findtext(f"{tag(NCX, 'navLabel')}/{tag(NCX, 'text')}") or page.get("value")
             if not label:
                 raise ValueError("Missing NCX page label")
             target = checked_target(ncx_path, required(page, tag(NCX, "content")).get("src", ""))
-            li = etree.SubElement(listing, tag(XHTML, "li"))
-            etree.SubElement(li, tag(XHTML, "a"), href=relative_target(nav_path, target)).text = label
+            add_link(listing, target, label)
     for point in (*pages, *ncx.iter(tag(NCX, "navTarget"))):
         target = checked_target(ncx_path, required(point, tag(NCX, "content")).get("src", ""))
         if point.get("playOrder") is not None:
             point.set("playOrder", str(order.setdefault(target, len(order) + 1)))
     if guide:
-        landmarks = etree.SubElement(body, tag(XHTML, "nav"), {tag(EPUB, "type"): "landmarks", "hidden": "hidden"})
-        listing = etree.SubElement(landmarks, tag(XHTML, "ol"))
+        listing = etree.SubElement(nav_section("landmarks", hidden=True), tag(XHTML, "ol"))
         for role, label, target in guide:
             checked_target(nav_path, relative_target(nav_path, target))
-            li = etree.SubElement(listing, tag(XHTML, "li"))
-            etree.SubElement(
-                li, tag(XHTML, "a"), {tag(EPUB, "type"): role, "href": relative_target(nav_path, target)}
-            ).text = label
+            add_link(listing, target, label, role)
     return serialize(root, html=True), labels, fragments
 
 
@@ -218,7 +223,6 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
             input_bytes += len(raw)
             if input_bytes > MAX_MIGRATION_XML_BYTES:
                 raise ValueError("Migration XHTML input exceeds the cumulative size limit")
-            original_digest = sha256(raw).digest()
             doc = epub_safe.parse_legacy_xhtml(raw).getroot()
             if doc.tag != tag(XHTML, "html") or any(isinstance(node, etree._Entity) for node in doc.iter()):
                 raise ValueError(f"Review unsupported XHTML markup or entity: {member}")
@@ -250,7 +254,7 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
             output_bytes += len(data)
             if output_bytes > MAX_MIGRATION_XML_BYTES:
                 raise ValueError("Migration XHTML output exceeds the cumulative size limit")
-            if sha256(data).digest() != original_digest:
+            if data != raw:
                 replacements[member] = data
         migrate_metadata(root, metadata)
         root.set("version", "3.0")
