@@ -492,28 +492,40 @@ def test_assert_no_new_diagnostics_blocks_regressions():
         epub_safe.assert_no_new_diagnostics(before, worse)
 
 
-def test_verified_member_fingerprints_reuse_and_reject_changed_bytes(tmp_path, monkeypatch):
+def test_validated_edit_reuses_open_archives_and_rejects_candidate_changes(tmp_path, monkeypatch):
     source, candidate = (tmp_path / f"{name}.epub" for name in ("source", "candidate"))
     make_bilingual_epub3(source)
     with ZipFile(source) as archive:
         member = "OPS/package.opf"
         opf = archive.read(member).replace(b"Test Author", b"Verified Author")
-    _, fingerprints = epub_safe._replace_members(source, candidate, {member: opf})
-    expected = epub_safe.compare_epubs(source, candidate, preserve_spine=True, preserve_text=True, preserve_links=True)
+    opened = []
+    parsed = []
+    bounded_zip = epub_safe._bounded_zip
+    single_package = epub_safe.single_package
 
-    def redundant_read(*_):
-        pytest.fail("Already verified archive structure and member digests should not be recomputed")
+    def open_archive(stream):
+        opened.append(stream.name)
+        return bounded_zip(stream)
 
-    monkeypatch.setattr(epub_safe, "archive_hashes", redundant_read)
-    monkeypatch.setattr(epub_safe, "check_zip", redundant_read)
-    actual = epub_safe.compare_epubs(
-        source, candidate, preserve_spine=True, preserve_text=True, preserve_links=True, _verified=fingerprints
-    )
-    assert actual == expected
-    with candidate.open("ab") as stream:
-        stream.write(b"changed")
+    def parse_package(archive):
+        parsed.append(archive.filename)
+        return single_package(archive)
+
+    def check(path, report):
+        if report.name == "metadata.json":
+            saved = path.read_bytes()
+            path.write_bytes(saved)
+        return epub_safe.Diagnostics("5.4.0", False, Counter())
+
+    monkeypatch.setattr(epub_safe, "_bounded_zip", open_archive)
+    monkeypatch.setattr(epub_safe, "single_package", parse_package)
+    monkeypatch.setattr(epub_safe, "run_epubcheck", check)
     with pytest.raises(ValueError, match="changed after member verification"):
-        epub_safe.compare_epubs(source, candidate, _verified=fingerprints)
+        with epub_safe.checked_package(source, editing=True) as book:
+            assert book.digest is not None
+            epub_safe.validate_edit(book, candidate, tmp_path / "reports", "metadata", book.digest, {member: opf})
+    assert len(opened) == len(parsed) == 2
+    assert not candidate.exists()
 
 
 @pytest.mark.parametrize(
@@ -809,12 +821,12 @@ def test_staged_replacements_preserve_exact_bytes(tmp_path, alteration):
         staged.path.write_bytes(b"x" * len(data))
     if alteration != "none":
         with pytest.raises(ValueError, match="Staged replacement|Written archive members"):
-            epub_safe._replace_members(source, output, {member: staged})
+            with epub_safe._stage_members(source, output, {member: staged}):
+                pytest.fail("Unexpected candidate")
         assert not output.exists()
     else:
-        epub_safe._replace_members(source, output, {member: staged})
-        with ZipFile(output) as archive:
-            assert archive.read(member) == data
+        with epub_safe._stage_members(source, output, {member: staged}) as edit:
+            assert edit.candidate.archive.read(member) == data
 
 
 def test_checked_package_rejects_stale_snapshot(tmp_path):

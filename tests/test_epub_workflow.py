@@ -67,6 +67,14 @@ def test_cover_rejects_corrupt_input(tmp_path):
         replace_cover(source, tmp_path / "output.epub", tmp_path / "reports", image)
 
 
+def test_raster_reports_gif_without_frames_as_invalid(tmp_path):
+    # A GIF header and global palette followed by the trailer, without any image frames.
+    (tmp_path / "empty.gif").write_bytes(bytes.fromhex("47494638396101000100800000000000ffffff3b"))
+    assert run_native("raster", tmp_path, {"empty.gif": "image/gif"}) == [
+        {"member": "empty.gif", "status": "invalid_image"}
+    ]
+
+
 def test_metadata_cli_migrates_epub2(tmp_path, capsys):
     source, output = tmp_path / "source.epub", tmp_path / "output.epub"
     make_multichapter_epub2(source)

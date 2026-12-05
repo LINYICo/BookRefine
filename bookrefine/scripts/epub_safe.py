@@ -7,7 +7,7 @@ import re
 import stat
 import struct
 from collections.abc import Generator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from copy import copy
 from datetime import UTC, datetime
@@ -52,9 +52,22 @@ CHUNK_SIZE = 1024**2
 EPUB_COMPRESSION_LEVEL = 3
 
 
-class ArchiveFingerprint(NamedTuple):
+class _ArchiveFingerprint(NamedTuple):
+    archive: ZipFile
     digest: str
     members: dict[str, str]
+    package: tuple[str, etree._Element] | None = None
+
+
+class _StagedEdit(NamedTuple):
+    path: Path
+    source_identity: FileIdentity
+    identity: FileIdentity
+    source: _ArchiveFingerprint
+    candidate: _ArchiveFingerprint
+    changed: dict[str, str]
+    added: dict[str, str]
+    removed: set[str]
 
 
 class _StagedMember(NamedTuple):
@@ -138,13 +151,17 @@ def sha256_file(path: Path) -> str:
         return file_digest(handle, "sha256").hexdigest()
 
 
+def check_file_identity(path: Path, identity: FileIdentity, message: str) -> None:
+    _require(file_identity(path.stat()) == identity, message)
+
+
 def verify_file(path: Path, digest: str, message: str, *, identity: FileIdentity | None = None) -> None:
     """Verify bytes and identity together; reject replacement or mutation during hashing."""
     with path.open("rb") as stream:
         initial = file_identity(os.fstat(stream.fileno()))
         _require(identity is None or initial == identity, message)
         _require(file_digest(stream, "sha256").hexdigest() == digest, message)
-        _require(initial == file_identity(path.stat()), message)
+        check_file_identity(path, initial, message)
 
 
 def _bounded_zip(stream: BufferedReader) -> ZipFile:
@@ -308,8 +325,8 @@ def serialize(root: etree._Element, *, html: bool = False) -> bytes:
 def checked_epub(source: Path) -> Generator[ZipFile]:
     _require(source.is_file(), "Source EPUB must be a regular file")
     with source.open("rb") as stream, _bounded_zip(stream) as archive:
-        names = check_zip(archive, stream)
-        _require(not (protected := protection_entries(names)), f"Protected publication: {', '.join(protected)}")
+        protected = protection_entries(check_zip(archive, stream))
+        _require(not protected, f"Protected publication: {', '.join(protected)}")
         yield archive
 
 
@@ -328,7 +345,7 @@ class CheckedPackage(NamedTuple):
 def checked_package(source: Path | CheckedPackage, *, editing: bool = False) -> Generator[CheckedPackage]:
     if isinstance(source, CheckedPackage):
         _require(not editing or source.digest is not None, "Editing requires a verified source digest")
-        _require(file_identity(source.source.stat()) == source.identity, "Source EPUB changed after package inspection")
+        check_file_identity(source.source, source.identity, "Source EPUB changed after package inspection")
         yield source
         return
     initial = file_identity(source.stat())
@@ -341,7 +358,7 @@ def checked_package(source: Path | CheckedPackage, *, editing: bool = False) -> 
         if editing or root.get("version") == "2.0":
             stream.seek(0)
             digest = file_digest(cast("BufferedReader", stream), "sha256").hexdigest()
-        _require(initial == file_identity(source.stat()), "Source EPUB changed while reading its package")
+        check_file_identity(source, initial, "Source EPUB changed while reading its package")
         yield CheckedPackage(source, archive, member, root, digest, initial)
 
 
@@ -375,14 +392,14 @@ def package_paths(archive: ZipFile) -> list[str]:
 
 
 def _spine_and_docs(
-    archive: ZipFile,
-    member_digests: dict[str, str],
+    snapshot: _ArchiveFingerprint,
     readings: dict[tuple[str, str, bool], tuple[str | None, str | None]],
     *,
     read_text: bool,
     read_links: bool,
 ) -> tuple[list, dict[str, str], dict[str, str], list[str]]:
-    pkg, root = single_package(archive)
+    archive, _, member_digests, package = snapshot
+    pkg, root = package if package is not None else single_package(archive)
     index = PackageIndex(root)
     targets = {}
     nav_docs = set()
@@ -445,21 +462,29 @@ def replace_members(
     removals: set[str] | None = None,
 ) -> dict:
     """Write a candidate with exact member changes. Use validate_edit for delivery."""
-    report, _ = _replace_members(source, output, replacements, additions=additions, removals=removals)
-    return report
+    with _stage_members(source, output, replacements, additions=additions, removals=removals) as edit:
+        _deliver_edit(source, output, edit)
+        before, changed, added, removed = edit.source.members, edit.changed, edit.added, edit.removed
+        return {
+            "source_sha256": edit.source.digest,
+            "output_sha256": edit.candidate.digest,
+            "changed": {name: {"before": before[name], "after": changed[name]} for name in sorted(changed)},
+            "unchanged_entries": len(before) - len(changed) - len(removed),
+            **({"added": added} if added else {}),
+            **({"removed": {name: before[name] for name in sorted(removed)}} if removed else {}),
+        }
 
 
-def _replace_members(
+@contextmanager
+def _stage_members(
     source: Path,
     output: Path,
     replacements: Mapping[str, bytes | _StagedMember],
     *,
     additions: dict[str, bytes] | None = None,
     removals: set[str] | None = None,
-    expected_source_version: str | None = None,
-    expected_output_version: str | None = None,
-    expected_source_digest: str | None = None,
-) -> tuple[dict, tuple[ArchiveFingerprint, ArchiveFingerprint]]:
+    book: CheckedPackage | None = None,
+) -> Generator[_StagedEdit]:
     _require(source.is_file(), "Source EPUB must be a regular file")
     _require(output.suffix.lower() == ".epub", "Output must have an .epub extension")
     _ensure_distinct_destination(source, output, "Output")
@@ -469,15 +494,21 @@ def _replace_members(
     _require(bool(replacements or additions or removals), "Member changes must not be empty")
     _require(not (removals & replacements.keys()), "Cannot replace and remove the same member")
 
-    with source.open("rb") as stream, _bounded_zip(stream) as archive:
+    with nullcontext(book.archive) if book is not None else checked_epub(source) as archive:
+        stream = archive.fp
+        assert stream is not None
         initial = file_identity(os.fstat(stream.fileno()))
-        names = check_zip(archive, stream)
-        protected = protection_entries(names)
-        _require(not protected, f"Protected publication: {', '.join(protected)}")
-        stream.seek(0)
-        source_digest = file_digest(stream, "sha256").hexdigest()
-        if expected_source_digest is not None:
-            _require(source_digest == expected_source_digest, "Source EPUB changed before editing")
+        if book is None:
+            stream.seek(0)
+            source_digest = file_digest(cast("BufferedReader", stream), "sha256").hexdigest()
+            source_package = None
+        else:
+            _require(initial == book.identity, "Source EPUB changed before editing")
+            assert book.digest is not None
+            source_digest = book.digest
+            source_package = (book.member, book.root)
+        check_file_identity(source, initial, "Source EPUB changed before editing")
+        names = {info.filename for info in archive.infolist()}
         for name, data in additions.items():
             _require(
                 safe_member(name) and not name.endswith("/") and name not in names and name not in PROTECTION,
@@ -489,20 +520,17 @@ def _replace_members(
             not (removals & ({CONTAINER, "mimetype"} | PROTECTION)), "Cannot remove container or protection entries"
         )
         _require(not any(archive.getinfo(name).is_dir() for name in removals), "Cannot remove directory entries")
-        if expected_source_version is not None:
-            _require(
-                single_package(archive)[1].get("version") == expected_source_version,
-                f"Expected EPUB {expected_source_version} source; migrate EPUB 2 before editing",
-            )
         unknown = sorted(set(replacements) - names)
         _require(not unknown, f"Replacement target not in archive: {', '.join(unknown)}")
         dir_targets = sorted(name for name in replacements if archive.getinfo(name).is_dir())
         _require(not dir_targets, f"Cannot replace directory entries: {', '.join(dir_targets)}")
         _require("mimetype" not in replacements, "Replacing mimetype is not permitted")
-        final_names = (names - removals) | additions.keys()
-        _require(len(final_names) <= LIMIT_ENTRIES, "Candidate ZIP entry count exceeds limit")
+        _require(
+            len(names) - len(removals) + len(additions) <= LIMIT_ENTRIES, "Candidate ZIP entry count exceeds limit"
+        )
         if additions:
-            check_portable_paths(final_names)
+            check_portable_paths((names - removals) | additions.keys())
+        del names
         expanded_size = sum(
             _replacement_size(replacements[info.filename]) if info.filename in replacements else info.file_size
             for info in archive.infolist()
@@ -557,34 +585,48 @@ def _replace_members(
                     out_zip.writestr(name, data, compress_type=ZIP_DEFLATED)
 
             staged.chmod(0o600)
+            expected = before.copy()
+            for name in removals:
+                del expected[name]
+            expected.update(changed)
+            expected.update(added)
             with staged.open("rb") as candidate, _bounded_zip(candidate) as out_zip:
-                staged_identity = file_identity(os.fstat(candidate.fileno()))
+                identity = file_identity(os.fstat(candidate.fileno()))
                 check_zip(out_zip, candidate)
-                if expected_output_version is not None:
-                    _require(
-                        single_package(out_zip)[1].get("version") == expected_output_version,
-                        f"Expected EPUB {expected_output_version} candidate",
-                    )
-                after = archive_hashes(out_zip)
+                candidate_package = single_package(out_zip) if book is not None else None
+                if candidate_package is not None:
+                    _require(candidate_package[1].get("version") == "3.0", "Expected EPUB 3.0 candidate")
+                remaining = len(expected)
+                for member in out_zip.infolist():
+                    if not member.is_dir():
+                        name = member.filename
+                        _require(
+                            expected.get(name) == member_hash(out_zip, name),
+                            f"Written archive members differ from requested replacements: {name}",
+                        )
+                        remaining -= 1
+                _require(remaining == 0, "Written archive members differ from requested replacements")
                 candidate.seek(0)
                 output_digest = file_digest(candidate, "sha256").hexdigest()
-                _require(staged_identity == file_identity(staged.stat()), "Candidate EPUB changed during verification")
-            expected = {name: digest for name, digest in before.items() if name not in removals} | changed | added
-            _require(after == expected, "Written archive members differ from requested replacements")
+                check_file_identity(staged, identity, "Candidate EPUB changed during verification")
+                check_file_identity(source, initial, "Source EPUB changed during editing")
+                yield _StagedEdit(
+                    staged,
+                    initial,
+                    identity,
+                    _ArchiveFingerprint(archive, source_digest, before, source_package),
+                    _ArchiveFingerprint(out_zip, output_digest, expected, candidate_package),
+                    changed,
+                    added,
+                    removals,
+                )
 
-            verify_file(source, source_digest, "Source EPUB changed during editing", identity=initial)
-            _require(staged_identity == file_identity(staged.stat()), "Candidate EPUB changed before delivery")
-            os.link(staged, output)
 
-    report = {
-        "source_sha256": source_digest,
-        "output_sha256": output_digest,
-        "changed": {name: {"before": before[name], "after": changed[name]} for name in sorted(changed)},
-        "unchanged_entries": len(before) - len(changed) - len(removals),
-        **({"added": added} if added else {}),
-        **({"removed": {name: before[name] for name in sorted(removals)}} if removals else {}),
-    }
-    return report, (ArchiveFingerprint(source_digest, before), ArchiveFingerprint(output_digest, after))
+def _deliver_edit(source: Path, output: Path, edit: _StagedEdit) -> None:
+    verify_file(source, edit.source.digest, "Source EPUB changed during editing", identity=edit.source_identity)
+    check_file_identity(source, edit.source_identity, "Source EPUB changed during editing")
+    check_file_identity(edit.path, edit.identity, "Candidate EPUB changed before delivery")
+    output.hardlink_to(edit.path)
 
 
 def compare_epubs(
@@ -597,60 +639,66 @@ def compare_epubs(
     preserve_spine: bool = False,
     preserve_text: bool = False,
     preserve_links: bool = False,
-    _verified: tuple[ArchiveFingerprint, ArchiveFingerprint] | None = None,
-    _check_structure: bool = False,
 ) -> dict:
-    """Compare source and candidate EPUBs for file-member diffs, spine order, and spine XHTML reading-text hashes."""
+    """Compare exact member changes, with optional reading-order, text, and link fidelity."""
     _require(source.is_file() and candidate.is_file(), "Source and candidate must be regular files")
-    paths = (source, candidate)
-    identities = tuple(file_identity(path.stat()) for path in paths)
+    identities = (file_identity(source.stat()), file_identity(candidate.stat()))
     _require(identities[0][:2] != identities[1][:2], "Source and candidate must be different files")
+    with (
+        _inspect_archive(source, identities[0]) as src,
+        _inspect_archive(candidate, identities[1]) as cand,
+    ):
+        shared = src.members.keys() & cand.members.keys()
+        changed = sorted(name for name in shared if src.members[name] != cand.members[name])
+        report: dict = {
+            "source_sha256": src.digest,
+            "candidate_sha256": cand.digest,
+            "added": sorted(cand.members.keys() - src.members.keys()),
+            "removed": sorted(src.members.keys() - cand.members.keys()),
+            "changed": changed,
+            "unchanged_entries": len(shared) - len(changed),
+        }
+        if preserve_spine or preserve_text or preserve_links:
+            _compare_reading(report, src, cand, preserve_spine, preserve_text, preserve_links)
+        for key, expected in (
+            ("added", expected_added),
+            ("removed", expected_removed),
+            ("changed", expected_changed),
+        ):
+            actual = report[key]
+            if expected is None and key != "changed" and expected_changed is not None:
+                _require(not actual, f"Unexpected {key} members: {actual}")
+            elif expected is not None and set(actual) != expected:
+                raise ValueError(f"{key.capitalize()} members {actual} differ from authorized scope {sorted(expected)}")
+        check_file_identity(candidate, identities[1], "EPUB changed during comparison")
+        check_file_identity(source, identities[0], "EPUB changed during comparison")
+    return report
 
-    snapshots = []
+
+@contextmanager
+def _inspect_archive(path: Path, identity: FileIdentity) -> Generator[_ArchiveFingerprint]:
+    with path.open("rb") as stream, _bounded_zip(stream) as archive:
+        _require(file_identity(os.fstat(stream.fileno())) == identity, "EPUB changed during comparison")
+        check_zip(archive, stream)
+        stream.seek(0)
+        yield _ArchiveFingerprint(archive, file_digest(stream, "sha256").hexdigest(), archive_hashes(archive))
+
+
+def _compare_reading(
+    report: dict,
+    source: _ArchiveFingerprint,
+    candidate: _ArchiveFingerprint,
+    preserve_spine: bool,
+    preserve_text: bool,
+    preserve_links: bool,
+) -> None:
     readings: dict[tuple[str, str, bool], tuple[str | None, str | None]] = {}
-    for index, path in enumerate(paths):
-        fingerprint = _verified[index] if _verified is not None else None
-        with path.open("rb") as stream, _bounded_zip(stream) as archive:
-            _require(file_identity(os.fstat(stream.fileno())) == identities[index], "EPUB changed during comparison")
-            if fingerprint is None:
-                check_zip(archive, stream)
-            stream.seek(0)
-            digest = file_digest(stream, "sha256").hexdigest()
-            if fingerprint is None:
-                members = archive_hashes(archive)
-            else:
-                _require(digest == fingerprint.digest, "EPUB changed after member verification")
-                members = fingerprint.members
-            spines, texts, links, skipped = (
-                _spine_and_docs(archive, members, readings, read_text=preserve_text, read_links=preserve_links)
-                if _check_structure or preserve_spine or preserve_text or preserve_links
-                else ([], {}, {}, [])
-            )
-            _require(file_identity(path.stat()) == identities[index], "EPUB changed during comparison")
-        snapshots.append((digest, members, spines, texts, links, skipped))
-
-    _require(
-        all(file_identity(path.stat()) == identity for path, identity in zip(paths, identities, strict=True)),
-        "EPUB changed during comparison",
+    src_spine, src_text, src_links, src_skipped = _spine_and_docs(
+        source, readings, read_text=preserve_text, read_links=preserve_links
     )
-
-    (
-        (src_sha, src_mem, src_spine, src_text, src_links, src_skipped),
-        (cand_sha, cand_mem, cand_spine, cand_text, cand_links, cand_skipped),
-    ) = snapshots
-    added = sorted(cand_mem.keys() - src_mem.keys())
-    removed = sorted(src_mem.keys() - cand_mem.keys())
-    shared = src_mem.keys() & cand_mem.keys()
-    changed = sorted(name for name in shared if src_mem[name] != cand_mem[name])
-
-    report: dict = {
-        "source_sha256": src_sha,
-        "candidate_sha256": cand_sha,
-        "added": added,
-        "removed": removed,
-        "changed": changed,
-        "unchanged_entries": len(shared) - len(changed),
-    }
+    cand_spine, cand_text, cand_links, cand_skipped = _spine_and_docs(
+        candidate, readings, read_text=preserve_text, read_links=preserve_links
+    )
     if preserve_spine:
         report["spine_unchanged"] = src_spine == cand_spine
         _require(report["spine_unchanged"], "Reading order or page progression changed")
@@ -670,16 +718,6 @@ def compare_epubs(
         report[f"reading_{label}_changes"] = changes
         if changes:
             raise ValueError(f"{message} changed in: {', '.join(changes)}")
-    for label, actual, expected in (
-        ("Added members", added, expected_added),
-        ("Removed members", removed, expected_removed),
-        ("Changed members", changed, expected_changed),
-    ):
-        if expected is None and label != "Changed members" and expected_changed is not None:
-            _require(not actual, f"Unexpected {label.lower()}: {actual}")
-        elif expected is not None and set(actual) != expected:
-            raise ValueError(f"{label} {actual} differ from authorized scope {sorted(expected)}")
-    return report
 
 
 def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Diagnostics:
@@ -737,7 +775,7 @@ def _source_diagnostics(source: Path, report_dir: Path, digest: str) -> Diagnost
 
 
 def validate_edit(
-    source: Path,
+    source: Path | CheckedPackage,
     output: Path,
     report_dir: Path,
     phase: str,
@@ -750,7 +788,6 @@ def validate_edit(
     preserve_spine: bool = True,
     preserve_text: bool = True,
     preserve_links: bool = True,
-    _source_identity: FileIdentity | None = None,
 ) -> dict:
     """Validate exact member changes; relax fidelity only for explicitly authorized structural edits."""
     if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
@@ -759,76 +796,54 @@ def validate_edit(
         raise ValueError("Invalid validation phase")
     if phase in {"migration", "metadata", "cover"} and not (preserve_spine and preserve_text and preserve_links):
         raise ValueError("Migration, metadata, and cover edits require all fidelity checks")
-    initial = file_identity(source.stat())
-    _require(_source_identity is None or initial == _source_identity, "Source EPUB changed during editing")
-    with TemporaryDirectory(prefix=".bookrefine-edit-", dir=output.parent) as folder:
-        candidate = Path(folder) / "candidate.epub"
-        result, fingerprints = _replace_members(
-            source,
-            candidate,
-            replacements,
-            additions=additions,
-            removals=removals,
-            expected_source_version="2.0" if phase == "migration" else "3.0",
-            expected_output_version="3.0",
-            expected_source_digest=digest,
-        )
-        candidate_identity = file_identity(candidate.stat())
-        comparison = compare_epubs(
-            source,
-            candidate,
-            expected_changed=set(result["changed"]),
-            expected_added=set(additions or {}),
-            expected_removed=set(removals or ()),
-            preserve_spine=preserve_spine,
-            preserve_text=preserve_text,
-            preserve_links=preserve_links,
-            _verified=fingerprints,
-            _check_structure=True,
-        )
-        if comparison.get("skipped_reading_docs"):
-            raise ValueError("Could not verify all spine documents")
-        _require(file_identity(source.stat()) == initial, "Source EPUB changed during editing")
+    with checked_package(source, editing=True) as book:
+        path = book.source
+        _require(book.digest == digest, "Source EPUB changed before editing")
+        version = "2.0" if phase == "migration" else "3.0"
         _require(
-            file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification"
+            book.root.get("version") == version,
+            f"Expected EPUB {version} source; migrate EPUB 2 before editing",
         )
-        before = _source_diagnostics(source, report_dir, digest)
-        _require(
-            file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification"
-        )
-        candidate_report = report_dir / f"{phase}.json"
-        after = run_epubcheck(candidate, candidate_report)
-        assert_no_new_diagnostics(before, after)
-        if after.occurrences and (not allow_existing_diagnostics or phase == "migration"):
-            raise ValueError(f"{phase.capitalize()} has residual EPUBCheck diagnostics; review reports before delivery")
-        comparison["residual_diagnostics"] = sum(after.occurrences.values())
-        comparison["structure_checked"] = True
-        comparison["fidelity_checks"] = {
-            "spine": preserve_spine,
-            "text": preserve_text,
-            "links": preserve_links,
-        }
-        _require(result["source_sha256"] == digest, "Source EPUB changed during editing")
-        verify_file(source, digest, "Source EPUB changed during editing", identity=initial)
-        verify_file(
-            candidate,
-            result["output_sha256"],
-            "Candidate EPUB changed after member verification",
-            identity=candidate_identity,
-        )
-        session = _validation_session.get()
-        verified = (
-            _VerifiedValidation(
-                result["output_sha256"], candidate_report.resolve(), sha256_file(candidate_report), after
+        with _stage_members(path, output, replacements, additions=additions, removals=removals, book=book) as edit:
+            comparison = {
+                "source_sha256": digest,
+                "candidate_sha256": edit.candidate.digest,
+                "added": sorted(edit.added),
+                "removed": sorted(edit.removed),
+                "changed": sorted(edit.changed),
+                "unchanged_entries": len(edit.source.members) - len(edit.changed) - len(edit.removed),
+            }
+            _compare_reading(comparison, edit.source, edit.candidate, preserve_spine, preserve_text, preserve_links)
+            if comparison.get("skipped_reading_docs"):
+                raise ValueError("Could not verify all spine documents")
+            check_file_identity(path, edit.source_identity, "Source EPUB changed during editing")
+            before = _source_diagnostics(path, report_dir, digest)
+            check_file_identity(edit.path, edit.identity, "Candidate EPUB changed after member verification")
+            candidate_report = report_dir / f"{phase}.json"
+            after = run_epubcheck(edit.path, candidate_report)
+            assert_no_new_diagnostics(before, after)
+            if after.occurrences and (not allow_existing_diagnostics or phase == "migration"):
+                raise ValueError(
+                    f"{phase.capitalize()} has residual EPUBCheck diagnostics; review reports before delivery"
+                )
+            comparison["residual_diagnostics"] = sum(after.occurrences.values())
+            comparison["structure_checked"] = True
+            comparison["fidelity_checks"] = {"spine": preserve_spine, "text": preserve_text, "links": preserve_links}
+            session = _validation_session.get()
+            verified = (
+                _VerifiedValidation(
+                    edit.candidate.digest, candidate_report.resolve(), sha256_file(candidate_report), after
+                )
+                if session is not None
+                else None
             )
-            if session is not None
-            else None
-        )
-        _require(file_identity(source.stat()) == initial, "Source EPUB changed during editing")
-        _require(
-            file_identity(candidate.stat()) == candidate_identity, "Candidate EPUB changed after member verification"
-        )
-        output.hardlink_to(candidate)
-        if session is not None and verified is not None:
-            session[output.resolve()] = verified
+            verify_file(
+                edit.path,
+                edit.candidate.digest,
+                "Candidate EPUB changed after member verification",
+                identity=edit.identity,
+            )
+            _deliver_edit(path, output, edit)
+            if session is not None and verified is not None:
+                session[output.resolve()] = verified
     return comparison

@@ -10,7 +10,6 @@ from lxml import etree
 from . import epub_safe
 from .epub_native import MAX_RESOURCE_BYTES, run_native
 from .epub_package import PackageIndex
-from .epub_paths import file_identity
 from .epub_safe import DC, OPF, CheckedPackage, local_target, required, serialize, set_modified, tag
 
 METADATA_FIELDS = ("title", "creator", "language", "publisher", "description", "date")
@@ -26,7 +25,7 @@ def _edit_package(
     allow_existing_diagnostics: bool,
 ) -> dict:
     with epub_safe.checked_package(source, editing=True) as book:
-        source, _, package, root, digest, initial = book
+        _, _, package, root, digest, _ = book
         assert digest is not None
         if root.get("version") != "3.0":
             raise ValueError("Migrate to EPUB 3 before editing")
@@ -34,22 +33,13 @@ def _edit_package(
         metadata = required(root, tag(OPF, "metadata"))
         replacements = change(book, root, metadata)
         if replacements is None:
-            epub_safe.verify_file(source, digest, "Source EPUB changed during editing", identity=initial)
+            epub_safe.verify_file(book.source, digest, "Source EPUB changed during editing", identity=book.identity)
             return {"action": "keep"}
         set_modified(metadata)
         replacements[package] = serialize(root)
-        if file_identity(source.stat()) != initial:
-            raise ValueError("Source EPUB changed during editing")
-    result = epub_safe.validate_edit(
-        source,
-        output,
-        report_dir,
-        phase,
-        digest,
-        replacements,
-        allow_existing_diagnostics=allow_existing_diagnostics,
-        _source_identity=initial,
-    )
+        result = epub_safe.validate_edit(
+            book, output, report_dir, phase, digest, replacements, allow_existing_diagnostics=allow_existing_diagnostics
+        )
     return {
         "action": action,
         "output": str(output),

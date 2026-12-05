@@ -1,6 +1,7 @@
 import posixpath
 from collections import Counter
 from copy import deepcopy
+from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -39,8 +40,7 @@ def _unused_name(stem: str, used: set[str], suffix: str = "") -> str:
     return candidate
 
 
-def migrate_metadata(root: etree._Element, metadata: etree._Element) -> None:
-    used_ids = {value for element in root.iter() if (value := element.get("id"))}
+def migrate_metadata(metadata: etree._Element, used_ids: set[str]) -> None:
     for index, element in enumerate(list(metadata), 1):
         if not isinstance(element.tag, str) or etree.QName(element).namespace != DC:
             continue
@@ -101,18 +101,31 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
     if len(identities) > 1:
         raise ValueError("Multiple NCX identifiers require review")
     identity = identities[0] if identities else etree.SubElement(head, tag(NCX, "meta"), name="dtb:uid")
-    identity.set("content", uid)
+    ncx_changed = identity.get("content") != uid
+    if ncx_changed:
+        identity.set("content", uid)
     labels = {}
     order = {}
     fragments: dict[str, set[str]] = {}
 
-    def checked_target(base, href):
-        member, fragment = local_target(base, href)
+    def checked_target(target):
+        member, fragment = target
         if member not in documents:
             raise ValueError(f"Navigation target is not an XHTML member: {member}")
         if fragment:
             fragments.setdefault(member, set()).add(fragment)
-        return member, fragment
+        return target
+
+    @lru_cache(maxsize=4096)
+    def ncx_target(href):
+        return checked_target(local_target(ncx_path, href))
+
+    def set_play_order(point, target):
+        nonlocal ncx_changed
+        value = str(order.setdefault(target, len(order) + 1))
+        if point.get("playOrder") != value:
+            point.set("playOrder", value)
+            ncx_changed = True
 
     def add_points(source, parent):
         points = source.findall(tag(NCX, "navPoint"))
@@ -124,8 +137,8 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
             if not label or not label.strip():
                 raise ValueError("Empty NCX label requires review")
             href = required(point, tag(NCX, "content")).get("src", "")
-            target = checked_target(ncx_path, href)
-            point.set("playOrder", str(order.setdefault(target, len(order) + 1)))
+            target = ncx_target(href)
+            set_play_order(point, target)
             labels.setdefault(target[0], label)
             add_points(point, add_link(listing, target, label))
 
@@ -139,20 +152,19 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
             label = page.findtext(f"{tag(NCX, 'navLabel')}/{tag(NCX, 'text')}") or page.get("value")
             if not label:
                 raise ValueError("Missing NCX page label")
-            target = checked_target(ncx_path, required(page, tag(NCX, "content")).get("src", ""))
+            target = ncx_target(required(page, tag(NCX, "content")).get("src", ""))
             add_link(listing, target, label)
             if page.get("playOrder") is not None:
-                page.set("playOrder", str(order.setdefault(target, len(order) + 1)))
+                set_play_order(page, target)
     for point in ncx.iter(tag(NCX, "navTarget")):
-        target = checked_target(ncx_path, required(point, tag(NCX, "content")).get("src", ""))
+        target = ncx_target(required(point, tag(NCX, "content")).get("src", ""))
         if point.get("playOrder") is not None:
-            point.set("playOrder", str(order.setdefault(target, len(order) + 1)))
+            set_play_order(point, target)
     if guide:
         listing = etree.SubElement(nav_section("landmarks", hidden=True), tag(XHTML, "ol"))
         for role, label, target in guide:
-            checked_target(nav_path, relative_target(nav_path, target))
-            add_link(listing, target, label, role)
-    return serialize(root, html=True), labels, fragments
+            add_link(listing, checked_target(target), label, role)
+    return serialize(root, html=True), labels, fragments, ncx_changed
 
 
 def _migrate_document(
@@ -165,7 +177,7 @@ def _migrate_document(
     is_cover: bool,
 ) -> bytes:
     doc = epub_safe.parse_legacy_xhtml(raw).getroot()
-    if doc.tag != tag(XHTML, "html") or any(isinstance(node, etree._Entity) for node in doc.iter()):
+    if doc.tag != tag(XHTML, "html") or next(doc.iter(etree.Entity), None) is not None:
         raise ValueError(f"Review unsupported XHTML markup or entity: {member}")
     if needed:
         counts = Counter(value for element in doc.iter() if (value := element.get("id")) in needed)
@@ -202,7 +214,7 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
         TemporaryDirectory(prefix=".bookrefine-migration-", dir=output.parent) as folder,
         epub_safe.checked_package(source, editing=True) as book,
     ):
-        source, archive, package, root, source_digest, initial = book
+        _, archive, package, root, source_digest, _ = book
         root = deepcopy(root)
         assert source_digest is not None
         names = set(archive.namelist())
@@ -230,7 +242,6 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
             raise ValueError("NCX manifest reference must identify a whole document")
         ncx_bytes = epub_safe.read_xml_member(archive, ncx_path)
         ncx = epub_safe.parse_xml(ncx_bytes).getroot()
-        original_ncx = serialize(ncx)
         nav_path = _unused_name(posixpath.join(posixpath.dirname(package), "bookrefine-nav"), names, ".xhtml")
         used_ids = {value for element in root.iter() if (value := element.get("id"))}
         nav_id = _unused_name("bookrefine-nav", used_ids)
@@ -275,7 +286,12 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
             input_bytes += info.file_size
             if input_bytes > MAX_MIGRATION_XML_BYTES:
                 raise ValueError("Migration XHTML input exceeds the cumulative size limit")
-        nav, labels, fragments = navigation(ncx, ncx_path, nav_path, documents, uid, language, guide)
+        nav, labels, fragments, ncx_changed = navigation(ncx, ncx_path, nav_path, documents, uid, language, guide)
+        if ncx_changed:
+            updated_ncx = serialize(ncx)
+            if updated_ncx != ncx_bytes:
+                replacements[ncx_path] = updated_ncx
+        del ncx, ncx_bytes
         if len(nav) > epub_safe.LIMIT_XML:
             raise ValueError("Migration navigation exceeds the XML size limit")
         output_bytes = retained_bytes = 0
@@ -296,7 +312,7 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
                 else:
                     replacements[member] = epub_safe._StagedMember.write(Path(folder) / str(len(replacements)), data)
             del raw, data
-        migrate_metadata(root, metadata)
+        migrate_metadata(metadata, used_ids)
         root.set("version", "3.0")
         etree.SubElement(
             manifest,
@@ -307,16 +323,12 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
             **{"media-type": "application/xhtml+xml"},
         )
         replacements[package] = serialize(root)
-        if (updated_ncx := serialize(ncx)) not in (original_ncx, ncx_bytes):
-            replacements[ncx_path] = updated_ncx
-
         return epub_safe.validate_edit(
-            source,
+            book,
             output,
             report_dir,
             "migration",
             source_digest,
             replacements,
             additions={nav_path: nav},
-            _source_identity=initial,
         )

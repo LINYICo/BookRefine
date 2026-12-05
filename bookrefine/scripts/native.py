@@ -12,6 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 
+from .epub_paths import file_identity
 from .process_support import process_environment
 
 CACHE = Path(__file__).resolve().parents[1] / ".native"
@@ -32,7 +33,15 @@ def _toolchain(developer_dir: str, toolchains: str) -> tuple[str, tuple[str, ...
     compiler = query("--find", "swiftc")
     sdk = query("--sdk", "macosx", "--show-sdk-path")
     sdk_build = query("--sdk", "macosx", "--show-sdk-build-version")
-    identity = query("swiftc", "--version")
+    # The driver launches a separate frontend. Check both binaries so a toolchain
+    # update invalidates the cache without starting a compiler on every CLI run.
+    driver = Path(compiler)
+    frontend = driver.with_name("swift-frontend")
+    identity = (
+        (file_identity(driver.stat()), file_identity(frontend.stat()))
+        if frontend.is_file()
+        else query("swiftc", "--version")
+    )
     target = f"{platform.machine()}-apple-macosx26.0"
     flags = ("-swift-version", "6", "-O", "-target", target, "-sdk", sdk)
     fingerprint = repr((compiler, identity, sdk_build, platform.mac_ver()[0], flags)).encode()

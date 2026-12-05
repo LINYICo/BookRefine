@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Optimizations
+
+- Reuse open ZIP archives, parsed OPF packages, and verified member digests during edits. Verify the source and candidate again before publishing.
+- Reuse parsed preview pages and XML base scopes. Start cached native helpers without launching the Swift driver to read its version.
+- Reuse migration identifiers and navigation targets, and serialize the NCX only when it changes.
+
+### Fixes
+
+- Report images without a decodable frame as invalid rather than over the image limit.
+
+### Removed
+
+- Remove Linear synchronization from the documentation and release workflow.
+
 ## 2.1.0 - 2026-12-05
 
 ### Improvements

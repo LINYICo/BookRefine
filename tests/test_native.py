@@ -14,18 +14,20 @@ from bookrefine.scripts import native
 @pytest.fixture
 def toolchain(tmp_path, monkeypatch):
     state = SimpleNamespace(build="25A100", compilations=[], barrier=None, error=None)
+    driver = tmp_path / "swiftc"
+    driver.touch()
+    state.frontend = driver.with_name("swift-frontend")
+    state.frontend.touch()
 
     def discover(command, **options):
         assert "WEREAD_API_KEY" not in options["env"]
         match command[1:]:
             case ["--find", "swiftc"]:
-                return "/fixture/swiftc"
+                return str(driver)
             case ["--sdk", "macosx", "--show-sdk-path"]:
                 return "/fixture/MacOSX.sdk"
             case ["--sdk", "macosx", "--show-sdk-build-version"]:
                 return state.build
-            case ["swiftc", "--version"]:
-                return "Apple Swift version 6"
             case _:
                 raise AssertionError(command)
 
@@ -98,6 +100,14 @@ def test_native_cache_invalidates_on_sdk_build_change(source, toolchain):
     second = native.native_binary(source)
     assert first != second
     assert first.read_bytes() == second.read_bytes()
+    assert len(toolchain.compilations) == 2
+
+
+def test_native_cache_invalidates_on_frontend_change(source, toolchain):
+    first = native.native_binary(source)
+    toolchain.frontend.write_bytes(b"updated compiler")
+    native._toolchain.cache_clear()
+    assert native.native_binary(source) != first
     assert len(toolchain.compilations) == 2
 
 

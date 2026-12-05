@@ -59,7 +59,8 @@ func inspectRaster(_ file: URL, member: String, mime: String, cover: Bool) -> Ra
         return invalid("image_limit")
     }
     let count = CGImageSourceGetCount(source)
-    guard (1...60).contains(count) else { return invalid("image_limit") }
+    guard count > 0 else { return invalid("invalid_image") }
+    guard count <= 60 else { return invalid("image_limit") }
     var frames: [(width: Int, height: Int)] = []
     var total = 0
     for index in 0..<count {
@@ -72,14 +73,15 @@ func inspectRaster(_ file: URL, member: String, mime: String, cover: Bool) -> Ra
         guard total <= (cover ? pixelLimit : 4 * pixelLimit) else { return invalid("image_limit") }
         frames.append((width, height))
     }
+    let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
+    let colorSpace = CGColorSpaceCreateDeviceRGB()
     for (index, size) in frames.enumerated() {
-        let options = [kCGImageSourceShouldCacheImmediately: true] as CFDictionary
         guard let image = CGImageSourceCreateImageAtIndex(source, index, options),
               CGImageSourceGetStatusAtIndex(source, index) == .statusComplete,
               image.width == size.width, image.height == size.height,
               let bitmap = CGContext(
                 data: nil, width: size.width, height: size.height, bitsPerComponent: 8,
-                bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                bytesPerRow: 0, space: colorSpace,
                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
               ) else { return invalid("invalid_image") }
         bitmap.draw(image, in: CGRect(x: 0, y: 0, width: size.width, height: size.height))

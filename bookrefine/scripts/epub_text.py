@@ -3,7 +3,9 @@
 import json
 import re
 from collections.abc import Iterator
+from functools import lru_cache
 from hashlib import sha256
+from itertools import chain
 
 from lxml import etree
 
@@ -125,14 +127,22 @@ def _hash_reading_links(body: etree._Element) -> str:
     """Hash ordered link records without retaining all attributes in memory."""
     digest = sha256()
 
+    @lru_cache(maxsize=256)
+    def scope(element: etree._Element | None) -> tuple[str, ...]:
+        if element is None:
+            return ()
+        return tuple(
+            base
+            for ancestor in chain((element,), element.iterancestors())
+            if (base := ancestor.get(_XML_BASE)) is not None
+        )
+
     def record(element: etree._Element, attribute: str, value: str) -> None:
         bases = ()
-        if attribute not in _IDENTIFIER_ATTRIBUTES and attribute != _XML_BASE:
-            bases = tuple(
-                base
-                for ancestor in (element, *element.iterancestors())
-                if (base := ancestor.get(_XML_BASE)) is not None
-            )
+        if attribute != _XML_BASE and attribute not in _IDENTIFIER_ATTRIBUTES:
+            bases = scope(element.getparent())
+            if (base := element.get(_XML_BASE)) is not None:
+                bases = (base, *bases)
         encoded = json.dumps([element.tag, attribute, value, bases], ensure_ascii=True, separators=(",", ":"))
         digest.update(encoded.encode("ascii"))
         digest.update(b"\n")
@@ -151,7 +161,7 @@ def _hash_reading_links(body: etree._Element) -> str:
                         record(element, attribute, value)
     for element in body.iter():
         _require(not isinstance(element, etree._Entity), "Unresolved entity prevents reading-link comparison")
-        if not isinstance(element.tag, str):
+        if not isinstance(element.tag, str) or not element.attrib:
             continue
         for attribute in sorted(_LINK_ATTRIBUTES.intersection(element.attrib)):
             value = element.get(attribute)

@@ -20,14 +20,14 @@ Apply these guidelines to all personal software projects. Follow explicit user i
 - Separate paragraphs and sections with a single blank line. End files with a newline. Use periods for complete sentences and omit them from headings and short fragments.
 - Use descriptive links and relative paths within repositories. Place necessary links within the relevant content.
 - Use a concise table for the `README.md` Tech stack section. Prefer prose and lists elsewhere. Avoid decorative elements, unnecessary badges, empty sections, and link footers in all documents and release notes.
-- Track `WRITING.md` and `CHANGELOG.md` in Git. Commit affected documentation alongside implementation changes and keep GitHub and Linear documentation synchronized.
+- Track `WRITING.md` and `CHANGELOG.md` in Git. Commit affected documentation alongside implementation changes.
 
 ## README
 
 Maintain a concise `README.md` that introduces the project and its primary functionality. Choose sections according to project scope: Features, Tech stack, Architecture, Project structure, Requirements, Installation, Usage, Configuration, and Development.
 
 - **Tech stack:** Use a three-column table with Category, Technology, and Details. List only core technologies actually used. Omit incidental dependencies, auxiliary tools, and rolling version labels.
-- **Architecture:** When useful, include one top-to-bottom Mermaid diagram focused on actual components, runtime boundaries, and data flow. Use the same Mermaid source in GitHub and Linear with native platform rendering. Avoid unnecessary nodes, custom colors, and decorative styling.
+- **Architecture:** When useful, include one top-to-bottom Mermaid diagram focused on actual components, runtime boundaries, and data flow. Use native GitHub rendering. Avoid unnecessary nodes, custom colors, and decorative styling.
 - **Project structure:** Use a fenced `text` block with tree characters and brief, aligned descriptions of key files and directories. Omit unnecessary generated artifacts.
 - **Installation and usage:** Provide executable commands in the project's required order, accurate prerequisites, and practical examples. Identify features that require optional dependencies, permissions, or credentials.
 - **Visual presentation:** Include screenshots and demonstrations only when they improve understanding. Ensure they reflect the current implementation.
@@ -59,13 +59,12 @@ Record notable changes under `Unreleased` during development. At release, move t
 
 ## Release communication
 
-Use the corresponding Changelog entry as the single source for GitHub Releases and Linear project updates.
+Use the corresponding Changelog entry as the single source for GitHub Releases.
 
 - Use only the Git version tag as the title, for example `v1.0.0`. Omit project names, dates, subtitles, and additional text.
-- Publish identical category headings, wording, and entry order on both platforms.
+- Preserve the Changelog category headings, wording, and entry order.
 - Exclude internal-only details, duplicate version metadata, and link footers, including `Full Changelog` links.
 - Verify the published tag, target commit, release notes, prerelease status, and release assets.
-- Set Linear project health according to its actual condition. Publish unrelated progress updates separately when necessary.
 
 ## Versioning and release integrity
 

@@ -8,12 +8,13 @@ from lxml import etree
 from . import epub_safe
 from .epub_native import MAX_RESOURCE_BYTES, VIEWPORT_WIDTHS, run_native
 from .epub_package import PackageIndex
-from .epub_paths import file_identity
 from .epub_safe import (
     EPUB,
     OPF,
+    SVG,
     XHTML,
     CheckedPackage,
+    check_file_identity,
     image_reference,
     local_reference,
     required,
@@ -22,6 +23,7 @@ from .epub_safe import (
 
 MAX_LAYOUT_MEMBERS = 12
 MAX_PREVIEW_BYTES = 256 * 1024**2
+IMAGE_ELEMENTS = (tag(XHTML, "img"), tag(SVG, "image"))
 RASTER_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 PREVIEW_TYPES = RASTER_TYPES | {
     "application/xhtml+xml",
@@ -72,11 +74,14 @@ def identify_cover(
     cover_image: str | None,
     docs: set[str],
     fallback: str | None,
+    parsed: dict[str, etree._Element | None],
 ) -> str | None:
     if not cover_image:
         return None
     candidates: list[str] = []
-    if nav and (doc := _preview_document(archive, nav)) is not None:
+    if nav:
+        parsed[nav] = _preview_document(archive, nav)
+    if nav and (doc := parsed[nav]) is not None:
         for landmark in doc.iter(tag(XHTML, "nav")):
             if "landmarks" not in landmark.get(tag(EPUB, "type"), "").split():
                 continue
@@ -95,12 +100,15 @@ def identify_cover(
     for member in dict.fromkeys(candidates):
         if member not in docs:
             continue
-        doc = _preview_document(archive, member)
+        doc = parsed[member] if member in parsed else _preview_document(archive, member)
         body = doc.find(tag(XHTML, "body")) if doc is not None else None
         if body is None or any(text.strip() for text in body.itertext()):
             continue
-        images = [local_reference(member, href) for node in body.iter() if (href := image_reference(node))]
+        images = [
+            local_reference(member, href) for node in body.iter(*IMAGE_ELEMENTS) if (href := image_reference(node))
+        ]
         if images == [(cover_image, "")]:
+            parsed[member] = doc
             return member
     return None
 
@@ -108,8 +116,7 @@ def identify_cover(
 def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
     with epub_safe.checked_package(source) as book, TemporaryDirectory(prefix="bookrefine-layout-") as folder:
         path, archive, package, root, _, initial = book
-        if file_identity(path.stat()) != initial:
-            raise ValueError("Source EPUB changed before layout checks")
+        check_file_identity(path, initial, "Source EPUB changed before layout checks")
         if root.get("version") != "3.0":
             raise ValueError("Validate the EPUB 3 migration before checking layout")
         index = PackageIndex(root)
@@ -174,8 +181,10 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
                     fixed_default and "rendition:layout-reflowable" not in properties
                 ):
                     fixed.add(member)
+        declared_docs = set(docs.values())
+        parsed: dict[str, etree._Element | None] = {}
         cover = identify_cover(
-            archive, package, root, nav if nav in known else None, cover_image, set(docs.values()) & known, first
+            archive, package, root, nav if nav in known else None, cover_image, declared_docs & known, first, parsed
         )
         if cover is not None:
             ordered = [member for member in ordered if member != cover]
@@ -201,41 +210,48 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
                 if special is not None:
                     default.append(special)
             chosen = list(dict.fromkeys(entry for entry in default if entry))
-        if not chosen or len(chosen) > MAX_LAYOUT_MEMBERS or not set(chosen) <= set(docs.values()):
+        selected = set(chosen)
+        if not chosen or len(chosen) > MAX_LAYOUT_MEMBERS or not selected <= declared_docs:
             raise ValueError(f"Select up to {MAX_LAYOUT_MEMBERS} declared XHTML members")
         stage = Path(folder) / "epub"
         stage.mkdir()
-        unavailable = sorted(files.keys() - known)
-        declared_raster = {member for member, kind in files.items() if kind in RASTER_TYPES}
-        for member in unavailable:
-            files.pop(member)
         # Unselected XHTML pages are not rendering resources. Keep shared CSS,
         # fonts, SVG, and raster images as conservative dependency candidates.
-        selected = set(chosen)
-        excluded = {
-            member for member, kind in files.items() if kind == "application/xhtml+xml" and member not in selected
-        }
+        unavailable = []
+        eligible = {}
+        declared_raster = excluded = 0
+        for member, kind in files.items():
+            declared_raster += kind in RASTER_TYPES
+            if member not in known:
+                unavailable.append(member)
+            elif kind == "application/xhtml+xml" and member not in selected:
+                excluded += 1
+            elif member not in fixed:
+                eligible[member] = kind
+        files = eligible
         # Prioritize directly referenced local images without assuming CSS or SVG
         # dependency analysis is exhaustive.
         direct_images: set[str] = set()
         for member in chosen:
-            if member in fixed or member not in files:
+            if member not in files:
                 continue
-            document = _preview_document(archive, member)
+            document = parsed.pop(member) if member in parsed else _preview_document(archive, member)
             if document is None or document.tag != tag(XHTML, "html") or document.find(tag(XHTML, "body")) is None:
                 unavailable.append(member)
                 files.pop(member)
+                del document
                 continue
-            for node in document.iter():
-                if href := image_reference(node):
-                    try:
-                        target = local_reference(member, href)
-                    except ValueError:
-                        continue
-                    if target is not None and files.get(target[0]) in RASTER_TYPES:
-                        direct_images.add(target[0])
-        for member in excluded | (selected & fixed):
-            files.pop(member, None)
+            for href in map(image_reference, document.iter(*IMAGE_ELEMENTS)):
+                if not href:
+                    continue
+                try:
+                    target = local_reference(member, href)
+                except ValueError:
+                    continue
+                if target is not None and files.get(target[0]) in RASTER_TYPES:
+                    direct_images.add(target[0])
+            del document
+        parsed.clear()
         priority = [*chosen, *sorted(direct_images)]
         priority.extend(
             member for member in sorted(files) if files[member] not in RASTER_TYPES and member not in selected
@@ -243,13 +259,11 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         if cover_image is not None:
             priority.append(cover_image)
         unavailable.extend(stage_members(archive, stage, files, priority=list(dict.fromkeys(priority))))
-        if file_identity(path.stat()) != initial:
-            raise ValueError("Source EPUB changed during preview staging")
+        check_file_identity(path, initial, "Source EPUB changed during preview staging")
         raster = {member: fmt for member, fmt in files.items() if fmt in RASTER_TYPES}
         cover_members = [cover_image] if cover_image is not None and cover_image in raster else []
         image_reports = run_native("raster", stage, raster, *cover_members)
-        if file_identity(path.stat()) != initial:
-            raise ValueError("Source EPUB changed during layout checks")
+        check_file_identity(path, initial, "Source EPUB changed during layout checks")
         image_issues = [item for item in image_reports if item["status"] != "ok"]
         for item in image_issues:
             files.pop(item["member"])
@@ -258,8 +272,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         skipped = sorted(set(chosen) & fixed)
         render = [member for member in chosen if member not in fixed and member in files]
         checks = run_native("layout", stage, files, *render) if render else []
-        if file_identity(path.stat()) != initial:
-            raise ValueError("Source EPUB changed during layout checks")
+        check_file_identity(path, initial, "Source EPUB changed during layout checks")
     for item in checks:
         if item.get("incomplete"):
             continue
@@ -296,11 +309,11 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
             "selected_members": chosen,
             "linear_xhtml_members": len(ordered_set),
             "unselected_linear_members": len(ordered_set - selected),
-            "unstaged_unselected_xhtml": len(excluded),
+            "unstaged_unselected_xhtml": excluded,
             "requested_measurements": requested,
             "completed_measurements": completed,
             "fixed_layout_members": sorted(fixed),
-            "raster_members": len(declared_raster),
+            "raster_members": declared_raster,
             "raster_checked": len(image_reports),
             "whole_book_layout_verified": False,
             "limitations": [
