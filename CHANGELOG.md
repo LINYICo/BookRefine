@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.1.0 - 2026-12-05
+
 ### Improvements
 
 - Share metadata and cover editing preparation and delivery.
@@ -41,6 +43,7 @@
 
 ### Fixes
 
+- Align local acceptance with the current Ruff and ty releases, cover security audit settings, and verify the native image limit diagnostic.
 - Preserve inherited XML base scopes and distinguish empty resource references from absent attributes in reading-link comparisons.
 - Preserve the original inspected file identity across shared package consumers and repair the optional Keychain test's environment helper reference.
 - Bound ZIP and ZIP64 central directory size and actual entry count before allocating member indexes.
