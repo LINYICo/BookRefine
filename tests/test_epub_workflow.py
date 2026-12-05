@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -146,6 +147,21 @@ def test_invalid_cli_arguments_return_json_without_echoing_input(entry_point, ca
         "code": "INVALID_ARGUMENTS",
         "stage": "arguments",
     }
+
+
+def test_cli_without_lxml_reports_unavailable_runtime():
+    skill = Path(__file__).resolve().parents[1] / "bookrefine"
+    result = subprocess.run(
+        [sys.executable, "-E", "-S", "-m", "scripts.epub_workflow", "inspect", "source.epub"],
+        cwd=skill,
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=10,
+    )
+    assert result.returncode == 1 and not result.stdout
+    error = json.loads(result.stderr)
+    assert error["code"] == "TOOL_UNAVAILABLE" and error["stage"] == "runtime"
 
 
 @pytest.mark.parametrize(

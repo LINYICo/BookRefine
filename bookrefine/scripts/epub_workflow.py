@@ -6,23 +6,35 @@ from tempfile import TemporaryDirectory
 from zipfile import BadZipFile
 from zlib import error as DecompressionError
 
-from lxml import etree
-
 from .cli_support import ArgumentParser, CommandError, print_error, print_result
-from .epub_package import METADATA_FIELDS, OPF, ManifestEntry, PackageIndex
-from .epub_paths import check_epub_output, file_identity
-from .epub_safe import (
-    CONTAINER,
-    DC,
-    CheckedPackage,
-    check_file_identity,
-    checked_package,
-    local_reference,
-    required,
-    tag,
-    validation_session,
-    verify_file,
-)
+
+try:
+    from lxml import etree
+
+    from .epub_package import METADATA_FIELDS, OPF, ManifestEntry, PackageIndex
+    from .epub_paths import check_epub_output, file_identity
+    from .epub_safe import (
+        CONTAINER,
+        DC,
+        CheckedPackage,
+        check_file_identity,
+        checked_package,
+        local_reference,
+        required,
+        tag,
+        validation_session,
+        verify_file,
+    )
+except ImportError as error:
+    if __name__ != "__main__" or (error.name or "").split(".")[0] != "lxml":
+        raise
+    print_error(
+        CommandError(
+            "lxml is unavailable. Follow references/runtime.md to restore the environment.", "TOOL_UNAVAILABLE"
+        ),
+        "runtime",
+    )
+    sys.exit(1)
 
 
 def edit_book(
