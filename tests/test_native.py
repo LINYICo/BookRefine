@@ -136,7 +136,8 @@ def test_unsafe_native_cache_directory_is_rejected(source, toolchain, kind):
         directory.mkdir(mode=0o700)
         native.CACHE.symlink_to(directory, target_is_directory=True)
     else:
-        native.CACHE.mkdir(mode=0o755)
+        native.CACHE.mkdir()
+        native.CACHE.chmod(0o755)
     with pytest.raises(ValueError, match="private user-owned directory"):
         native.native_binary(source)
     assert not toolchain.compilations

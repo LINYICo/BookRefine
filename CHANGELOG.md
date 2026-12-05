@@ -43,7 +43,8 @@
 
 ### Fixes
 
-- Align local acceptance with the current Ruff and ty releases, cover security audit settings, and verify the native image limit diagnostic.
+- Keep Escape and Return responsive while editing the secure API key field in the native WeChat Reading panel.
+- Align local acceptance with the current Ruff and ty releases, cover security audit settings, and verify native image and cache rejection under restrictive permissions.
 - Preserve inherited XML base scopes and distinguish empty resource references from absent attributes in reading-link comparisons.
 - Preserve the original inspected file identity across shared package consumers and repair the optional Keychain test's environment helper reference.
 - Bound ZIP and ZIP64 central directory size and actual entry count before allocating member indexes.

@@ -169,10 +169,18 @@ final class KeyEntry: NSObject {
         window.center()
         app.activate()
         let monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard app.modalWindow === window else { return event }
             let shortcuts: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
-            guard app.modalWindow === window, event.charactersIgnoringModifiers?.lowercased() == "v",
-                  event.modifierFlags.intersection(shortcuts) == .command else { return event }
-            self?.pasteKey(nil)
+            switch (event.modifierFlags.intersection(shortcuts), event.charactersIgnoringModifiers?.lowercased()) {
+            case (.command, "v"):
+                self?.pasteKey(nil)
+            case ([], "\u{1b}"):
+                self?.cancel(nil)
+            case ([], "\r"):
+                self?.saveKey(nil)
+            default:
+                return event
+            }
             return nil
         }
         defer {
