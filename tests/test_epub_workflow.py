@@ -219,6 +219,32 @@ def test_metadata_cli_reports_conflict_and_existing_epubcheck_diagnostics(tmp_pa
     assert Path(error["report"]).is_file() and not result.out and not output.exists()
 
 
+def test_epub2_layout_failure_omits_discarded_migration_report(tmp_path, capsys, monkeypatch):
+    from bookrefine.scripts.cli_support import CommandError
+
+    source = tmp_path / "source.epub"
+    make_multichapter_epub2(source)
+    generated = []
+
+    def fail(_book, _output, directory):
+        directory.mkdir()
+        report = directory / "migration.json"
+        report.write_text("{}")
+        generated.append(report)
+        raise CommandError("Migration validation failed", "EPUBCHECK_FAILED", stage="epubcheck", report=report)
+
+    monkeypatch.setattr("bookrefine.scripts.epub_migrate.migrate_epub2", fail)
+    assert main(["layout", str(source)]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert json.loads(captured.err) == {
+        "error": "Migration validation failed",
+        "code": "EPUBCHECK_FAILED",
+        "stage": "epubcheck",
+    }
+    assert len(generated) == 1 and not generated[0].exists()
+
+
 def amend_book(source, output, *, chapter="", additions=None, manifest=""):
     with ZipFile(source) as archive:
         opf = archive.read("OPS/package.opf")

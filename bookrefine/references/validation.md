@@ -53,6 +53,8 @@ An EPUB candidate exists when the result provides `output` and `candidate_sha256
 
 Failures write `error`, `code`, `stage`, and, when available, `report` to standard error. Parse errors exit with 2. Operations that cannot finish exit with 1. Use the code and stage to choose the next step.
 
+If the temporary migration for an EPUB 2 layout check fails at the EPUBCheck stage, use the standalone `migrate` command with an unused reports directory to retain diagnostics.
+
 | Code | Recovery |
 | --- | --- |
 | `INVALID_ARGUMENTS`, `INPUT_UNAVAILABLE`, `OUTPUT_CONFLICT` | Correct the arguments or choose accessible input, an unused EPUB destination, and unused report paths. |

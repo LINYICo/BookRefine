@@ -79,7 +79,12 @@ def layout_book(source: Path, members: list[str]) -> dict:
 
         with TemporaryDirectory(prefix="bookrefine-layout-migration-") as folder:
             baseline = Path(folder) / "baseline.epub"
-            migration = migrate_epub2(book, baseline, Path(folder) / "reports")
+            try:
+                migration = migrate_epub2(book, baseline, Path(folder) / "reports")
+            except CommandError as error:
+                if error.report is not None and error.report.is_relative_to(folder):
+                    error.report = None
+                raise
             baseline_identity = file_identity(baseline.stat())
             result = check_layout(baseline, members)
             assert book.digest is not None
