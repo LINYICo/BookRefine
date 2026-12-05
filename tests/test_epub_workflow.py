@@ -8,11 +8,11 @@ from zipfile import ZipFile
 import pytest
 
 from bookrefine.scripts import epub_review, epub_safe
-from bookrefine.scripts.epub_edit import replace_cover
+from bookrefine.scripts.epub_edit import edit_metadata, replace_cover
 from bookrefine.scripts.epub_migrate import _unused_name, migrate_epub2
 from bookrefine.scripts.epub_native import run_native, validate_native_report
 from bookrefine.scripts.epub_review import check_layout
-from bookrefine.scripts.epub_workflow import main
+from bookrefine.scripts.epub_workflow import edit_book, main
 from bookrefine.scripts.weread.cli import main as weread_main
 from tests.epub_fixtures import make_bilingual_epub3, make_multichapter_epub2, make_valid_png
 
@@ -87,6 +87,19 @@ def test_metadata_cli_migrates_epub2(tmp_path, capsys):
     with epub_safe.checked_epub(output) as archive:
         _, package = epub_safe.single_package(archive)
         assert package.get("version") == "3.0"
+
+
+def test_epub2_edit_book_accepts_the_legacy_callback_result(tmp_path):
+    source, output = tmp_path / "source.epub", tmp_path / "output.epub"
+    make_multichapter_epub2(source)
+
+    def legacy_edit(book, candidate, reports):
+        result = edit_metadata(book, candidate, reports, {"title": "Verified title"})
+        return {"action": result["action"], "candidate_sha256": result["candidate_sha256"]}
+
+    result = edit_book(source, output, tmp_path / "reports", legacy_edit)
+    assert result["action"] == "edit" and result["migrated"] is True
+    assert result["candidate_sha256"] == epub_safe.sha256_file(output)
 
 
 def test_metadata_cli_reuses_checked_package(tmp_path, capsys, monkeypatch):

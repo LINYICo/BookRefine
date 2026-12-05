@@ -58,7 +58,11 @@ def edit_book(
         "migrated": True,
         "output": str(output),
         "candidate_sha256": final_digest,
-        **{key: verified[key] for key in ("structure_checked", "fidelity_checks", "residual_diagnostics")},
+        **(
+            {key: migration[key] for key in ("structure_checked", "fidelity_checks", "residual_diagnostics")}
+            if kept
+            else {}
+        ),
     }
 
 
