@@ -1,3 +1,4 @@
+import re
 import sys
 from collections.abc import Callable, Sequence
 from functools import partial
@@ -137,9 +138,7 @@ def inspect_book(source: Path) -> dict:
             item = items[0] if len(items) == 1 else None
             if item is not None:
                 kind = item.media_type
-                correct_type = (
-                    kind == media_type if media_type else kind.startswith("image/") and bool(kind[6:].strip())
-                )
+                correct_type = kind == media_type if media_type else re.fullmatch(r"image/[a-z0-9][a-z0-9.+_-]*", kind)
                 if correct_type and (member := member_path(item)) is not None:
                     return {"member": member, "media_type": kind}
             if items or media_type:
@@ -156,6 +155,11 @@ def inspect_book(source: Path) -> dict:
         else:
             covers = index.with_property("cover-image")
             navigation = index.with_property("nav")
+            if not covers and metadata.find(f"{tag(OPF, 'meta')}[@name='cover']") is not None:
+                covers = [None]
+
+        if not covers:
+            issues.add("missing_cover")
 
         linear = xhtml = fixed = 0
         first = None
@@ -215,7 +219,7 @@ def main(argv=None):
         if name != "migrate":
             edit.add_argument("--allow-existing-diagnostics", action="store_true")
         if name == "replace-cover":
-            edit.add_argument("--image", type=Path, required=True)
+            edit.add_argument("--image", type=Path, required=True, help="Verified local JPEG or PNG cover.")
         elif name == "metadata":
             for field in METADATA_FIELDS:
                 edit.add_argument(f"--{field}")

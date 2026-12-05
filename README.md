@@ -5,10 +5,10 @@ BookRefine is a macOS agent skill for editing, migrating, and validating EPUB pu
 ## Features
 
 - Migrate EPUB 2 to EPUB 3 before editing.
-- Update metadata and replace user-selected covers through commands.
+- Update metadata and embed edition-verified covers through commands.
 - Edit XHTML, navigation, and footnotes through agent-guided lxml edits and integrity checks.
 - Check conformance, content integrity, images, and sampled page layouts.
-- Search WeChat Reading for books, edition details, and cover references.
+- Search WeChat Reading for books and edition details.
 
 ## Tech stack
 
@@ -65,7 +65,7 @@ Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/
 
 ## Usage
 
-Ask `$bookrefine` to refine an EPUB, migrate it to EPUB 3, or inspect its layout. Select any replacement cover yourself. Configure a [WeChat Reading API key](bookrefine/references/weread.md) for book queries.
+Ask `$bookrefine` to refine an EPUB, migrate it to EPUB 3, or inspect its layout. Supply a verified cover or request a web search for the exact edition. Configure an API key for book queries. [WeChat Reading setup](bookrefine/references/weread.md)
 
 Run `.venv/bin/python -m scripts.epub_workflow inspect source.epub` from the installed skill directory for a read-only package summary. Run the same module with `--help` for migration, metadata, cover replacement, and layout commands. For body text, footnotes, and navigation changes, use [lxml and the safety helpers](bookrefine/references/editing.md).
 

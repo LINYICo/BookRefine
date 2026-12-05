@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 2.3.1 - 2026-12-05
+
+### Improvements
+
+- Find cover artwork through web search and verify the edition and original image dimensions before embedding it.
+- Report missing and unresolved cover declarations during package inspection. Add a standard EPUB 3 cover declaration and embed the verified image when the book has no existing cover declaration.
+
 ## 2.3.0 - 2026-12-05
 
 ### Optimizations

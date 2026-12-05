@@ -10,7 +10,7 @@ from lxml import etree
 from . import epub_safe
 from .cli_support import CommandError
 from .epub_package import PackageIndex
-from .epub_paths import check_epub_output
+from .epub_paths import _unused_name, check_epub_output
 from .epub_safe import (
     DC,
     EPUB,
@@ -31,15 +31,6 @@ from .epub_safe import (
 
 MAX_MIGRATION_XML_BYTES = 256 * 1024**2
 MAX_RETAINED_XHTML_BYTES = 16 * 1024**2
-
-
-def _unused_name(stem: str, used: set[str], suffix: str = "") -> str:
-    candidate = stem + suffix
-    index = 0
-    while candidate in used:
-        index += 1
-        candidate = f"{stem}-{index}{suffix}"
-    return candidate
 
 
 def migrate_metadata(metadata: etree._Element, used_ids: set[str]) -> None:

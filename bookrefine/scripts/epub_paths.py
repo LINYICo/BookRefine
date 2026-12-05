@@ -8,6 +8,15 @@ from unicodedata import normalize
 from .cli_support import CommandError
 
 
+def _unused_name(stem: str, used: set[str], suffix: str = "") -> str:
+    candidate = stem + suffix
+    index = 0
+    while candidate in used:
+        index += 1
+        candidate = f"{stem}-{index}{suffix}"
+    return candidate
+
+
 def _require(condition: bool, message: str, *, code: str | None = None) -> None:
     if not condition:
         if code is not None:

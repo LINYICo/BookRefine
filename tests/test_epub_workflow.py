@@ -68,6 +68,49 @@ def test_cover_rejects_corrupt_input(tmp_path):
         replace_cover(source, tmp_path / "output.epub", tmp_path / "reports", image)
 
 
+def test_cover_cli_declares_new_cover_without_overwriting_other_resources(tmp_path, capsys):
+    template, source, output = (tmp_path / f"{name}.epub" for name in ("template", "source", "output"))
+    image = tmp_path / "selected.png"
+    opf = "OPS/package.opf"
+    occupied = "OPS/BookRefine-Cover.png"
+    make_bilingual_epub3(template)
+    image.write_bytes(make_valid_png(45, 60))
+    with ZipFile(template) as archive:
+        package = (
+            archive.read(opf)
+            .replace(b' properties="cover-image"', b"")
+            .replace(b'id="cov" href="cover.png"', b'id="bookrefine-cover" href="BookRefine-Cover.png"')
+        )
+        previous = archive.read("OPS/cover.png")
+    epub_safe.replace_members(
+        template, source, {opf: package}, additions={occupied: previous}, removals={"OPS/cover.png"}
+    )
+    original = source.read_bytes()
+    assert (
+        main(["replace-cover", str(source), str(output), "--image", str(image), "--reports", str(tmp_path / "reports")])
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert result["action"] == "replace" and all(result["fidelity_checks"].values())
+    assert source.read_bytes() == original
+    assert main(["inspect", str(output)]) == 0
+    cover = json.loads(capsys.readouterr().out)["cover"]
+    assert cover == {"member": "OPS/bookrefine-cover-1.png", "media_type": "image/png"}
+    with ZipFile(output) as archive:
+        assert archive.read(cover["member"]) == image.read_bytes()
+        assert archive.read(occupied) == previous
+        assert b'id="bookrefine-cover-1"' in archive.read(opf)
+    epub_safe.compare_epubs(
+        source,
+        output,
+        expected_changed={opf},
+        expected_added={cover["member"]},
+        preserve_spine=True,
+        preserve_text=True,
+        preserve_links=True,
+    )
+
+
 def test_raster_reports_gif_without_frames_as_invalid(tmp_path):
     # A GIF header and global palette followed by the trailer, without any image frames.
     (tmp_path / "empty.gif").write_bytes(bytes.fromhex("47494638396101000100800000000000ffffff3b"))
@@ -229,6 +272,27 @@ def test_inspect_reports_incomplete_or_protected_input(tmp_path, capsys):
     assert main(["inspect", str(source)]) == 1
     captured = capsys.readouterr()
     assert not captured.out and json.loads(captured.err)["code"] == "PROTECTED_EPUB"
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_inspect_reports_missing_cover_declaration(tmp_path, capsys, legacy):
+    template, source = (tmp_path / f"{name}.epub" for name in ("template", "source"))
+    if legacy:
+        make_multichapter_epub2(template)
+        member, marker = "OEBPS/content.opf", b'<meta name="cover" content="cov"/>'
+    else:
+        make_bilingual_epub3(template)
+        member, marker = "OPS/package.opf", b' properties="cover-image"'
+    with ZipFile(template) as archive:
+        opf = archive.read(member)
+    assert marker in opf
+    epub_safe.replace_members(template, source, {member: opf.replace(marker, b"")})
+    assert main(["inspect", str(source)]) == 1
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert not captured.err
+    assert result["status"] == "incomplete" and result["issues"] == ["missing_cover"]
+    assert result["cover"] is None
 
 
 def test_inspect_reports_invalid_declarations_and_limits_metadata(tmp_path, capsys):

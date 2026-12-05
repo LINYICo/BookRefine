@@ -53,6 +53,8 @@ An EPUB candidate exists when the result provides `output` and `candidate_sha256
 
 For `inspect`, `scope: "package"` limits `status` to ZIP preflight, protection markers, and the OPF summary. The summary checks the declared navigation and cover media types and whether they point to nonempty local ZIP members. It skips chapter and resource contents, archive hashing, EPUBCheck, and WebKit. It reports the first metadata element per field, trims surrounding whitespace, and limits each value to 256 characters. See `issues` for unresolved declarations.
 
+`missing_cover` identifies an absent cover declaration. Use `replace-cover` with a verified local image to add one. `unresolved_cover` identifies an ambiguous, invalid, or legacy-only declaration that requires review. Both issues mark the package summary `incomplete`.
+
 Failures write `error`, `code`, `stage`, and, when available, `report` to standard error. Parse errors exit with 2. Operations that cannot finish exit with 1. Use the code and stage to choose the next step.
 
 If the temporary migration for an EPUB 2 layout check fails at the EPUBCheck stage, use the standalone `migrate` command with an unused reports directory to retain diagnostics.
