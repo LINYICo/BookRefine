@@ -51,7 +51,7 @@ def test_auth_set_opens_native_prompt_without_passing_a_key(status, capsys):
         out, err = capsys.readouterr()
         if status:
             assert not out
-            assert json.loads(err) == {"error": "API key entry cancelled."}
+            assert json.loads(err) == {"error": "API key entry cancelled.", "code": "CANCELLED", "stage": "auth"}
         else:
             assert not err
             assert json.loads(out) == {"stored": "macOS Keychain"}
@@ -138,17 +138,25 @@ class TestGateway:
 
     def test_http_and_transport_errors(self):
         self.response.read1.side_effect = cycle([b"unavailable", b""])
-        for status, message in [(403, "denied"), (401, "denied"), (429, "Rate limited"), (302, "302"), (503, "503")]:
+        for status, message, code in [
+            (403, "denied", "ACCESS_DENIED"),
+            (401, "denied", "ACCESS_DENIED"),
+            (429, "Rate limited", "RATE_LIMITED"),
+            (302, "302", "REQUEST_FAILED"),
+            (503, "503", "REQUEST_FAILED"),
+        ]:
             self.response.status = status
-            with pytest.raises(auth.WeReadError, match=message):
+            with pytest.raises(auth.WeReadError, match=message) as caught:
                 self.api.book("123")
+            assert caught.value.code == code
         self.response.status = 499
         self.reply({"errcode": -2003, "errlog": KEY})
         with pytest.raises(auth.WeReadError, match=r"WeRead gateway error -2003 \(HTTP 499\)\."):
             self.api.book("missing")
         self.connection.getresponse.side_effect = TimeoutError(KEY)
-        with pytest.raises(auth.WeReadError, match="timed out"):
+        with pytest.raises(auth.WeReadError, match="timed out") as caught:
             self.api.book("123")
+        assert caught.value.code == "REQUEST_TIMEOUT" and KEY not in str(caught.value)
         self.connection.getresponse.side_effect = OSError(KEY)
         with pytest.raises(auth.WeReadError, match="connection failed"):
             self.api.book("123")
@@ -249,7 +257,12 @@ class TestGateway:
                 0,
             ),
             (["book", "123"], {"title": "三体"}, {"title": "三体"}, 0),
-            (["book", "123"], {"errcode": -1, "errmsg": KEY}, {"error": "WeRead gateway error -1 (HTTP 200)."}, 1),
+            (
+                ["book", "123"],
+                {"errcode": -1, "errmsg": KEY},
+                {"error": "WeRead gateway error -1 (HTTP 200).", "code": "REQUEST_FAILED", "stage": "book"},
+                1,
+            ),
             (
                 ["search", "三体", "--context", "找电子书"],
                 {"hasMore": 0, "results": []},

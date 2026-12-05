@@ -81,7 +81,9 @@ def test_metadata_cli_migrates_epub2(tmp_path, capsys):
     args = ["metadata", str(source), str(output), "--title", "Verified title", "--reports", str(tmp_path / "reports")]
     assert main(args) == 0
     result = json.loads(capsys.readouterr().out)
-    assert result["migrated"] is True
+    assert result["migrated"] is True and result["status"] == "pass"
+    assert result["output"] == str(output)
+    assert result["fidelity_checks"] == {"links": True, "spine": True, "text": True}
     with epub_safe.checked_epub(output) as archive:
         _, package = epub_safe.single_package(archive)
         assert package.get("version") == "3.0"
@@ -115,7 +117,7 @@ def test_metadata_cli_reuses_checked_package(tmp_path, capsys, monkeypatch):
         )
         == 0
     )
-    assert json.loads(capsys.readouterr().out) == {"action": "keep"}
+    assert json.loads(capsys.readouterr().out) == {"action": "keep", "status": "unchanged"}
     assert len(inspected) == 1
 
 
@@ -126,7 +128,82 @@ def test_invalid_cli_arguments_return_json_without_echoing_input(entry_point, ca
     assert error.value.code == 2
     captured = capsys.readouterr()
     assert not captured.out
-    assert json.loads(captured.err) == {"error": "Invalid arguments. Use --help for usage."}
+    assert json.loads(captured.err) == {
+        "error": "Invalid arguments. Use --help for usage.",
+        "code": "INVALID_ARGUMENTS",
+        "stage": "arguments",
+    }
+
+
+@pytest.mark.parametrize(
+    "fixture,version,ch_count", [(make_multichapter_epub2, "2.0", 2), (make_bilingual_epub3, "3.0", 1)]
+)
+def test_inspect_reports_package_without_hashing_or_external_checks(
+    tmp_path, monkeypatch, capsys, fixture, version, ch_count
+):
+    source = tmp_path / "source.epub"
+    fixture(source)
+    original = source.read_bytes()
+
+    def unexpected(*_args, **_kwargs):
+        pytest.fail("Package inspection must not hash, render, or invoke EPUBCheck")
+
+    monkeypatch.setattr(epub_safe, "file_digest", unexpected)
+    monkeypatch.setattr(epub_safe, "run_epubcheck", unexpected)
+    monkeypatch.setattr(epub_review, "run_native", unexpected)
+    assert main(["inspect", str(source)]) == 0
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert not captured.err
+    assert result["status"] == "pass" and result["version"] == version
+    assert result["protected"] is False and result["metadata"]["title"]
+    assert result["spine"]["xhtml"] == ch_count and result["spine"]["first_linear_xhtml"]
+    assert result["cover"]["media_type"] == "image/png" and result["navigation"]["member"]
+    assert "output" not in result and "candidate_sha256" not in result
+    assert source.read_bytes() == original and list(tmp_path.iterdir()) == [source]
+
+
+def test_inspect_reports_incomplete_or_protected_input(tmp_path, capsys):
+    source, incomplete = tmp_path / "source.epub", tmp_path / "incomplete.epub"
+    make_bilingual_epub3(source)
+    epub_safe.replace_members(source, incomplete, {}, removals={"OPS/ch1.xhtml"})
+    assert main(["inspect", str(incomplete)]) == 1
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    assert result["status"] == "incomplete" and result["issues"] == ["unresolved_spine"]
+    assert not captured.err
+    with ZipFile(source, "a") as archive:
+        archive.writestr("META-INF/encryption.xml", b"<encrypted/>")
+    assert main(["inspect", str(source)]) == 1
+    captured = capsys.readouterr()
+    assert not captured.out and json.loads(captured.err)["code"] == "PROTECTED_EPUB"
+
+
+def test_metadata_cli_reports_conflict_and_existing_epubcheck_diagnostics(tmp_path, capsys, monkeypatch):
+    from collections import Counter
+
+    source = tmp_path / "source.epub"
+    output = tmp_path / "candidate.epub"
+    reports = tmp_path / "reports"
+    make_bilingual_epub3(source)
+    args = ["metadata", str(source), str(output), "--title", "Verified title", "--reports", str(reports)]
+    output.write_bytes(b"existing")
+    assert main(args) == 1
+    assert json.loads(capsys.readouterr().err)["code"] == "OUTPUT_CONFLICT"
+    assert output.read_bytes() == b"existing"
+    output.unlink()
+
+    def diagnostics(_source, report):
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text("{}")
+        return epub_safe.Diagnostics("fixture", False, Counter({("WARNING", "W1", "warning", None, None): 1}))
+
+    monkeypatch.setattr(epub_safe, "run_epubcheck", diagnostics)
+    assert main(args) == 1
+    result = capsys.readouterr()
+    error = json.loads(result.err)
+    assert error["code"] == "REVIEW_REQUIRED" and error["stage"] == "epubcheck"
+    assert Path(error["report"]).is_file() and not result.out and not output.exists()
 
 
 def amend_book(source, output, *, chapter="", additions=None, manifest=""):
@@ -536,7 +613,11 @@ def test_cli_reports_decompression_error(tmp_path, monkeypatch, capsys):
     assert main(["layout", str(tmp_path / "source.epub")]) == 1
     captured = capsys.readouterr()
     assert not captured.out
-    assert json.loads(captured.err) == {"error": "Invalid compressed EPUB data"}
+    assert json.loads(captured.err) == {
+        "error": "Invalid compressed EPUB data",
+        "code": "INVALID_EPUB",
+        "stage": "layout",
+    }
 
 
 def test_migration_spills_changed_chapters_and_cleans_staging(tmp_path, monkeypatch):

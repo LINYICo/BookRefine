@@ -682,8 +682,21 @@ def test_reused_source_report_path_must_be_unused(tmp_path, monkeypatch):
     make_bilingual_epub3(source)
     (tmp_path / "source-reused.json").write_text("{}")
     monkeypatch.setattr(epub_safe, "run_epubcheck", lambda *_: pytest.fail("Unexpected validator call"))
-    with pytest.raises(ValueError, match="unused EPUBCheck report paths"):
-        epub_safe._source_diagnostics(source, tmp_path, epub_safe.sha256_file(source))
+    with epub_safe.checked_package(source, editing=True) as book:
+        with pytest.raises(ValueError, match="unused EPUBCheck report paths"):
+            epub_safe._source_diagnostics(book, tmp_path)
+
+
+def test_epubcheck_missing_tool_points_to_the_log(tmp_path):
+    from bookrefine.scripts.cli_support import CommandError
+
+    source, report = tmp_path / "source.epub", tmp_path / "report.json"
+    make_bilingual_epub3(source)
+    with pytest.raises(CommandError) as caught:
+        epub_safe.run_epubcheck(source, report, str(tmp_path / "missing-epubcheck"))
+    assert caught.value.code == "TOOL_UNAVAILABLE" and caught.value.stage == "epubcheck"
+    log = report.with_suffix(".log")
+    assert caught.value.report == log and log.is_file() and not report.exists()
 
 
 def test_verify_file_rejects_replacement_with_identical_bytes(tmp_path, monkeypatch):

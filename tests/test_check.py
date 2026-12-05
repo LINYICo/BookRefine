@@ -158,20 +158,25 @@ def test_acceptance_rejects_all_skipped_tests(tmp_path):
     [
         ("migrate", {"structure_checked": True}, 0, True),
         ("metadata", {"action": "edit"}, 0, True),
+        ("metadata", {"action": "edit", "status": "pass"}, 0, True),
         ("metadata", {"action": "keep"}, 0, False),
         ("layout", {"status": "review"}, 1, True),
         ("layout", {"status": "incomplete"}, 0, False),
         ("layout", {"status": "pass"}, 1, False),
+        ("inspect", {"status": "pass"}, 0, True),
+        ("inspect", {"status": "incomplete"}, 1, True),
         ("migrate", {"structure_checked": True}, 1, False),
     ],
 )
 def test_benchmark_accepts_only_consistent_results(tmp_path, monkeypatch, operation, payload, code, accepted):
     def run(command, **_options):
         data = dict(payload)
-        if operation != "layout":
+        if operation not in {"layout", "inspect"}:
             candidate = Path(command[5])
             candidate.write_bytes(b"fixture")
             data["candidate_sha256"] = benchmark.sha256_file(candidate)
+        else:
+            assert len(command) == 5
         return SimpleNamespace(stdout=json.dumps(data), returncode=code)
 
     monkeypatch.setattr(benchmark.subprocess, "run", run)

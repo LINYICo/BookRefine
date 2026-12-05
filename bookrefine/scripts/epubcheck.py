@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 from typing import NamedTuple
 from urllib.parse import unquote
 
+from .cli_support import CommandError
 from .epub_paths import _ensure_distinct_destination, _require, file_identity
 from .process_support import process_environment
 
@@ -29,7 +30,7 @@ def run_epubcheck(book: Path, report: Path, executable: str, *, max_output: int,
     _require(report.resolve() != log_path.resolve(), f"EPUBCheck report and log paths must be distinct: {report}")
     for path, label in ((report, "EPUBCheck report"), (log_path, "EPUBCheck log")):
         _ensure_distinct_destination(book, path, label)
-        _require(not path.exists(follow_symlinks=False), f"{label} already exists: {path}")
+        _require(not path.exists(follow_symlinks=False), f"{label} already exists: {path}", code="OUTPUT_CONFLICT")
 
     book_resolved = book.resolve()
     initial = file_identity(book_resolved.stat())
@@ -79,6 +80,13 @@ def run_epubcheck(book: Path, report: Path, executable: str, *, max_output: int,
         exceeded = f"EPUBCheck log or JSON report reached the file size limit for {book}"
         _require(not capped, exceeded)
         _require(status is not None, f"EPUBCheck timed out for {book}; see {log_path}")
+        if status in {126, 127}:
+            raise CommandError(
+                "EPUBCheck or its Java runtime is unavailable. Check PATH and the installation.",
+                "TOOL_UNAVAILABLE",
+                stage="epubcheck",
+                report=log_path,
+            )
         _require(status != 125, f"Could not apply EPUBCheck file size limits for {book}")
         _require(status in {0, 1} and fresh.is_file(), f"EPUBCheck did not complete for {book}")
         with fresh.open("rb") as handle:
@@ -137,6 +145,7 @@ def run_epubcheck(book: Path, report: Path, executable: str, *, max_output: int,
         _require(
             book.resolve() == book_resolved and file_identity(book.stat()) == initial,
             "EPUB changed during EPUBCheck",
+            code="FILE_CHANGED",
         )
         os.link(fresh, report)
     return Diagnostics(version, failed, counts)

@@ -22,9 +22,17 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipExtFile, ZipFile
 
 from lxml import etree
 
+from .cli_support import CommandError
 from .epub_package import OPF as OPF
 from .epub_package import PackageIndex
-from .epub_paths import FileIdentity, _ensure_distinct_destination, _require, check_portable_paths, file_identity
+from .epub_paths import (
+    FileIdentity,
+    _ensure_distinct_destination,
+    _require,
+    check_epub_output,
+    check_portable_paths,
+    file_identity,
+)
 from .epub_text import _hash_reading_links, _hash_reading_text
 from .epubcheck import Diagnostics
 from .epubcheck import assert_no_new_diagnostics as assert_no_new_diagnostics
@@ -152,15 +160,23 @@ def sha256_file(path: Path) -> str:
 
 
 def check_file_identity(path: Path, identity: FileIdentity, message: str) -> None:
-    _require(file_identity(path.stat()) == identity, message)
+    try:
+        actual = file_identity(path.stat())
+    except FileNotFoundError:
+        raise CommandError(message, "FILE_CHANGED") from None
+    _require(actual == identity, message, code="FILE_CHANGED")
 
 
 def verify_file(path: Path, digest: str, message: str, *, identity: FileIdentity | None = None) -> None:
     """Verify bytes and identity together; reject replacement or mutation during hashing."""
-    with path.open("rb") as stream:
+    try:
+        stream = path.open("rb")
+    except FileNotFoundError:
+        raise CommandError(message, "FILE_CHANGED") from None
+    with stream:
         initial = file_identity(os.fstat(stream.fileno()))
-        _require(identity is None or initial == identity, message)
-        _require(file_digest(stream, "sha256").hexdigest() == digest, message)
+        _require(identity is None or initial == identity, message, code="FILE_CHANGED")
+        _require(file_digest(stream, "sha256").hexdigest() == digest, message, code="FILE_CHANGED")
         check_file_identity(path, initial, message)
 
 
@@ -297,8 +313,7 @@ def set_modified(metadata: etree._Element) -> None:
 
 def single_package(archive: ZipFile) -> tuple[str, etree._Element]:
     paths = package_paths(archive)
-    if len(paths) != 1:
-        raise ValueError("Expected a single OPF package")
+    _require(len(paths) == 1, "Expected a single OPF package", code="UNSUPPORTED_EPUB" if paths else "INVALID_EPUB")
     root = parse_xml(read_xml_member(archive, paths[0])).getroot()
     _require(root.tag == tag(OPF, "package"), "Invalid OPF package root")
     return paths[0], root
@@ -323,10 +338,10 @@ def serialize(root: etree._Element, *, html: bool = False) -> bytes:
 
 @contextmanager
 def checked_epub(source: Path) -> Generator[ZipFile]:
-    _require(source.is_file(), "Source EPUB must be a regular file")
+    _require(source.is_file(), "Source EPUB must be a regular file", code="INPUT_UNAVAILABLE")
     with source.open("rb") as stream, _bounded_zip(stream) as archive:
         protected = protection_entries(check_zip(archive, stream))
-        _require(not protected, f"Protected publication: {', '.join(protected)}")
+        _require(not protected, f"Protected publication: {', '.join(protected)}", code="PROTECTED_EPUB")
         yield archive
 
 
@@ -342,7 +357,9 @@ class CheckedPackage(NamedTuple):
 
 
 @contextmanager
-def checked_package(source: Path | CheckedPackage, *, editing: bool = False) -> Generator[CheckedPackage]:
+def checked_package(
+    source: Path | CheckedPackage, *, editing: bool = False, hash_legacy: bool = True
+) -> Generator[CheckedPackage]:
     if isinstance(source, CheckedPackage):
         _require(not editing or source.digest is not None, "Editing requires a verified source digest")
         check_file_identity(source.source, source.identity, "Source EPUB changed after package inspection")
@@ -352,10 +369,14 @@ def checked_package(source: Path | CheckedPackage, *, editing: bool = False) -> 
     with checked_epub(source) as archive:
         stream = archive.fp
         assert stream is not None
-        _require(initial == file_identity(os.fstat(stream.fileno())), "Source EPUB changed while opening")
+        _require(
+            initial == file_identity(os.fstat(stream.fileno())),
+            "Source EPUB changed while opening",
+            code="FILE_CHANGED",
+        )
         member, root = single_package(archive)
         digest = None
-        if editing or root.get("version") == "2.0":
+        if editing or (hash_legacy and root.get("version") == "2.0"):
             stream.seek(0)
             digest = file_digest(cast("BufferedReader", stream), "sha256").hexdigest()
         check_file_identity(source, initial, "Source EPUB changed while reading its package")
@@ -486,9 +507,8 @@ def _stage_members(
     book: CheckedPackage | None = None,
 ) -> Generator[_StagedEdit]:
     _require(source.is_file(), "Source EPUB must be a regular file")
-    _require(output.suffix.lower() == ".epub", "Output must have an .epub extension")
     _ensure_distinct_destination(source, output, "Output")
-    _require(not output.exists(follow_symlinks=False), "Output file already exists; never overwrite an existing file")
+    check_epub_output(output)
     additions = additions or {}
     removals = removals or set()
     _require(bool(replacements or additions or removals), "Member changes must not be empty")
@@ -503,7 +523,7 @@ def _stage_members(
             source_digest = file_digest(cast("BufferedReader", stream), "sha256").hexdigest()
             source_package = None
         else:
-            _require(initial == book.identity, "Source EPUB changed before editing")
+            _require(initial == book.identity, "Source EPUB changed before editing", code="FILE_CHANGED")
             assert book.digest is not None
             source_digest = book.digest
             source_package = (book.member, book.root)
@@ -721,7 +741,18 @@ def _compare_reading(
 
 
 def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Diagnostics:
-    return _run_epubcheck(book, report, executable, max_output=LIMIT_CHECK_OUTPUT, timeout=EPUBCHECK_TIMEOUT)
+    try:
+        return _run_epubcheck(book, report, executable, max_output=LIMIT_CHECK_OUTPUT, timeout=EPUBCHECK_TIMEOUT)
+    except CommandError:
+        raise
+    except (OSError, ValueError, RuntimeError) as error:
+        log = report.with_suffix(".log")
+        raise CommandError(
+            str(error),
+            "EPUBCHECK_FAILED",
+            stage="epubcheck",
+            report=log if log.is_file(follow_symlinks=False) else None,
+        ) from None
 
 
 class _VerifiedValidation(NamedTuple):
@@ -746,19 +777,22 @@ def validation_session() -> Generator[None]:
         _validation_session.reset(token)
 
 
-def _source_diagnostics(source: Path, report_dir: Path, digest: str) -> Diagnostics:
+def _source_diagnostics(book: CheckedPackage, report_dir: Path) -> Diagnostics:
+    source, digest = book.source, book.digest
+    assert digest is not None
     session = _validation_session.get()
     cached = session.get(source.resolve()) if session is not None else None
     if (report_dir / "source-reused.json").exists(follow_symlinks=False):
-        raise ValueError("Choose unused EPUBCheck report paths")
+        raise CommandError("Choose unused EPUBCheck report paths", "OUTPUT_CONFLICT", stage="epubcheck")
     if cached is None or cached.digest != digest:
         return run_epubcheck(source, report_dir / "source.json")
-    verify_file(source, digest, "Source EPUB changed after validation")
+    # The source digest was taken from this open package. Its identity still has to match.
+    check_file_identity(source, book.identity, "Source EPUB changed after validation")
     _require(cached.report.is_file(), "Original EPUBCheck report changed after validation")
     verify_file(cached.report, cached.report_digest, "Original EPUBCheck report changed after validation")
     report_dir.mkdir(parents=True, exist_ok=True)
     if any((report_dir / name).exists(follow_symlinks=False) for name in ("source.json", "source.log")):
-        raise ValueError("Choose unused EPUBCheck report paths")
+        raise CommandError("Choose unused EPUBCheck report paths", "OUTPUT_CONFLICT", stage="epubcheck")
     with (report_dir / "source-reused.json").open("x", encoding="utf-8") as report:
         json.dump(
             {
@@ -790,19 +824,19 @@ def validate_edit(
     preserve_links: bool = True,
 ) -> dict:
     """Validate exact member changes; relax fidelity only for explicitly authorized structural edits."""
-    if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
-        raise ValueError("Choose an unused .epub destination")
+    check_epub_output(output)
     if not re.fullmatch(r"[a-z][a-z0-9-]*", phase) or phase in {"source", "source-reused"}:
         raise ValueError("Invalid validation phase")
     if phase in {"migration", "metadata", "cover"} and not (preserve_spine and preserve_text and preserve_links):
         raise ValueError("Migration, metadata, and cover edits require all fidelity checks")
     with checked_package(source, editing=True) as book:
         path = book.source
-        _require(book.digest == digest, "Source EPUB changed before editing")
+        _require(book.digest == digest, "Source EPUB changed before editing", code="FILE_CHANGED")
         version = "2.0" if phase == "migration" else "3.0"
         _require(
             book.root.get("version") == version,
             f"Expected EPUB {version} source; migrate EPUB 2 before editing",
+            code="UNSUPPORTED_EPUB",
         )
         with _stage_members(path, output, replacements, additions=additions, removals=removals, book=book) as edit:
             comparison = {
@@ -813,18 +847,27 @@ def validate_edit(
                 "changed": sorted(edit.changed),
                 "unchanged_entries": len(edit.source.members) - len(edit.changed) - len(edit.removed),
             }
-            _compare_reading(comparison, edit.source, edit.candidate, preserve_spine, preserve_text, preserve_links)
+            try:
+                _compare_reading(comparison, edit.source, edit.candidate, preserve_spine, preserve_text, preserve_links)
+            except ValueError as error:
+                raise CommandError(str(error), "FIDELITY_FAILED", stage="fidelity") from None
             if comparison.get("skipped_reading_docs"):
-                raise ValueError("Could not verify all spine documents")
+                raise CommandError("Could not verify all spine documents", "FIDELITY_FAILED", stage="fidelity")
             check_file_identity(path, edit.source_identity, "Source EPUB changed during editing")
-            before = _source_diagnostics(path, report_dir, digest)
+            before = _source_diagnostics(book, report_dir)
             check_file_identity(edit.path, edit.identity, "Candidate EPUB changed after member verification")
             candidate_report = report_dir / f"{phase}.json"
             after = run_epubcheck(edit.path, candidate_report)
-            assert_no_new_diagnostics(before, after)
+            try:
+                assert_no_new_diagnostics(before, after)
+            except ValueError as error:
+                raise CommandError(str(error), "EPUBCHECK_FAILED", stage="epubcheck", report=candidate_report) from None
             if after.occurrences and (not allow_existing_diagnostics or phase == "migration"):
-                raise ValueError(
-                    f"{phase.capitalize()} has residual EPUBCheck diagnostics; review reports before delivery"
+                raise CommandError(
+                    f"{phase.capitalize()} has residual EPUBCheck diagnostics; review reports before delivery",
+                    "EPUBCHECK_FAILED" if phase == "migration" else "REVIEW_REQUIRED",
+                    stage="epubcheck",
+                    report=candidate_report,
                 )
             comparison["residual_diagnostics"] = sum(after.occurrences.values())
             comparison["structure_checked"] = True

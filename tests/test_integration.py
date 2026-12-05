@@ -396,6 +396,7 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
             "bookrefine/agents/openai.yaml",
             "bookrefine/references/metadata.md",
             "bookrefine/references/editing.md",
+            "bookrefine/references/runtime.md",
             "bookrefine/references/validation.md",
             "bookrefine/references/weread.md",
             "bookrefine/scripts/weread/auth.py",
@@ -435,11 +436,11 @@ def test_official_release_zip_installs_and_runs_independently_with_uv(tmp_path, 
     for variable in ("VIRTUAL_ENV", "UV_PROJECT_ENVIRONMENT", "UV_PYTHON", "UV_PYTHON_DOWNLOADS", "WEREAD_API_KEY"):
         standalone_env.pop(variable, None)
     standalone_env["UV_PYTHON_INSTALL_DIR"] = str(skill_dir / ".uv-python")
-    guide = (skill_dir / "SKILL.md").read_text(encoding="utf-8")
+    guide = (skill_dir / "references/runtime.md").read_text(encoding="utf-8")
 
     assert not (skill_dir / ".venv").exists()
     assert not (skill_dir / ".uv-python").exists()
-    setup = guide.split("## Runtime", 1)[1].split("```sh\n", 1)[1].split("```", 1)[0]
+    setup = guide.split("```sh\n", 1)[1].split("```", 1)[0]
     subprocess.run(["sh", "-eu", "-c", setup], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
     subprocess.run(["uv", "sync", "--locked", "--check"], cwd=skill_dir, env=standalone_env, check=True, timeout=180)
 
@@ -526,6 +527,16 @@ with patch.object(client.http.client, "HTTPSConnection") as connect:
     work.mkdir()
     src = work / "book.epub"
     make_bilingual_epub3(src, body_zh="独立包测试错别字。")
+    inspected = subprocess.run(
+        [str(bin_dir / "python"), "-m", "scripts.epub_workflow", "inspect", str(src)],
+        cwd=skill_dir,
+        env=standalone_env,
+        check=True,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert not inspected.stderr and json.loads(inspected.stdout)["status"] == "pass"
     smoke_script = f"""
 from pathlib import Path
 from zipfile import ZipFile

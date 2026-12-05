@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal, NotRequired, TypedDict, TypeGuard, cast, overload
 
+from .cli_support import CommandError
 from .native import native_binary
 from .process_support import process_environment
 
@@ -157,7 +158,10 @@ def run_native(
             records = json.loads(data)
             validate_native_report(mode, records, types, members)
             return cast("list[RasterReport] | list[LayoutReport]", records)
-        except (OSError, subprocess.SubprocessError, UnicodeDecodeError, json.JSONDecodeError, RecursionError) as error:
-            raise ValueError(
-                "Native checks did not complete. Verify the macOS Swift toolchain and input files."
+        except CommandError:
+            raise
+        except (OSError, subprocess.SubprocessError, ValueError, RecursionError) as error:
+            raise CommandError(
+                "Native checks did not complete. Verify the macOS Swift toolchain and input files.",
+                "NATIVE_FAILED",
             ) from error

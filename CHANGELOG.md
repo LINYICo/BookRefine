@@ -2,15 +2,28 @@
 
 ## Unreleased
 
+## 2.2.0 - 2026-12-05
+
+### Features
+
+- Inspect EPUB 2 and EPUB 3 packages with a read-only command that summarizes metadata, navigation, cover, and reading order.
+
+### Improvements
+
+- Add consistent EPUB result statuses and actionable error codes, stages, and available report paths. Keep existing commands and WeChat Reading success payloads.
+- Put runnable task entry points in the skill guide and load setup and recovery details on demand.
+
 ### Optimizations
 
 - Reuse open ZIP archives, parsed OPF packages, and verified member digests during edits. Verify the source and candidate again before publishing.
 - Reuse parsed preview pages and XML base scopes. Start cached native helpers without launching the Swift driver to read its version.
 - Reuse migration identifiers and navigation targets, and serialize the NCX only when it changes.
+- Reuse the verified source identity when consulting cached EPUBCheck diagnostics during the same edit. Keep final digest checks.
 
 ### Fixes
 
 - Report images without a decodable frame as invalid rather than over the image limit.
+- Report unavailable tools, cancelled credential entry, and historical EPUBCheck diagnostics as distinct failures.
 
 ### Removed
 

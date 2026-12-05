@@ -5,9 +5,13 @@ from functools import lru_cache
 from pathlib import Path
 from unicodedata import normalize
 
+from .cli_support import CommandError
 
-def _require(condition: bool, message: str) -> None:
+
+def _require(condition: bool, message: str, *, code: str | None = None) -> None:
     if not condition:
+        if code is not None:
+            raise CommandError(message, code)
         raise ValueError(message)
 
 
@@ -15,12 +19,26 @@ def _ensure_distinct_destination(source: Path, destination: Path, label: str) ->
     """Reject any output, report, or log path that resolves or links to the source file."""
     src_resolved = source.resolve()
     dst_resolved = destination.resolve()
-    _require(dst_resolved != src_resolved, f"{label} path must not overwrite the source EPUB: {destination}")
+    _require(
+        dst_resolved != src_resolved,
+        f"{label} path must not overwrite the source EPUB: {destination}",
+        code="OUTPUT_CONFLICT",
+    )
     if destination.exists():
         _require(
             not os.path.samefile(source, destination),
             f"{label} path refers to the same file as the source EPUB: {destination}",
+            code="OUTPUT_CONFLICT",
         )
+
+
+def check_epub_output(output: Path) -> None:
+    _require(output.suffix.lower() == ".epub", "Output must have an .epub extension", code="INVALID_ARGUMENTS")
+    _require(
+        not output.exists(follow_symlinks=False),
+        "Output file already exists; never overwrite an existing file",
+        code="OUTPUT_CONFLICT",
+    )
 
 
 type FileIdentity = tuple[int, int, int, int, int]

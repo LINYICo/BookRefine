@@ -6,11 +6,12 @@ import subprocess
 import warnings
 from pathlib import Path
 
+from ..cli_support import CommandError
 from ..native import native_binary
 from ..process_support import process_environment
 
 
-class WeReadError(Exception):
+class WeReadError(CommandError):
     """A diagnostic safe to display to the caller."""
 
 
@@ -21,7 +22,7 @@ def checked_key(value: str) -> str:
         and 4 < len(value) <= 4096
         and all("!" <= c <= "~" for c in value)
     ):
-        raise WeReadError("Invalid API key format.")
+        raise WeReadError("Invalid API key format.", "INVALID_CREDENTIAL")
     return value
 
 
@@ -42,12 +43,17 @@ def _credential(action: str, value: str | None = None) -> str | None:
         if result.returncode == 3 and action == "get":
             return None
         if result.returncode == 4 and action == "prompt":
-            raise WeReadError("API key entry cancelled.")
+            raise WeReadError("API key entry cancelled.", "CANCELLED")
+    except CommandError:
+        raise
     except OSError, ValueError, subprocess.SubprocessError:
         pass
     if action == "prompt":
-        raise WeReadError("Could not complete the API key window. Use auth set --terminal for hidden terminal input.")
-    raise WeReadError("Keychain access failed. Check Swift and Keychain permissions.")
+        raise WeReadError(
+            "Could not complete the API key window. Use auth set --terminal for hidden terminal input.",
+            "KEYCHAIN_FAILED",
+        )
+    raise WeReadError("Keychain access failed. Check Swift and Keychain permissions.", "KEYCHAIN_FAILED")
 
 
 def read_key() -> str:
@@ -55,7 +61,7 @@ def read_key() -> str:
     if value is None:
         value = _credential("get")
     if value is None:
-        raise WeReadError("Configure a WeRead API key first.")
+        raise WeReadError("Configure a WeRead API key first.", "CREDENTIAL_REQUIRED")
     return checked_key(value)
 
 
@@ -73,8 +79,10 @@ def configure_key(*, terminal: bool = False) -> None:
             with warnings.catch_warnings():
                 warnings.simplefilter("error", getpass.GetPassWarning)
                 value = getpass.getpass("WeRead API key: ")
-        except getpass.GetPassWarning, EOFError, KeyboardInterrupt:
-            raise WeReadError("Secure input unavailable or interrupted.") from None
+        except EOFError, KeyboardInterrupt:
+            raise WeReadError("Secure input unavailable or interrupted.", "CANCELLED") from None
+        except getpass.GetPassWarning, OSError:
+            raise WeReadError("Secure input unavailable or interrupted.", "SECURE_INPUT_UNAVAILABLE") from None
     save_key(value)
 
 

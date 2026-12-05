@@ -45,7 +45,23 @@ Use [Safari MCP](https://webkit.org/blog/18136/introducing-the-safari-mcp-server
 
 Report document-based platform checks, EPUBCheck, integrity, and WebKit results separately. The user can optionally inspect visual rendering in Apple Books.
 
-Both command-line tools write error objects with an `error` field to standard error. Invalid arguments exit with status 2, and workflow errors exit with status 1. Layout results that need review also exit with status 1 and write their result to standard output.
+## CLI results and recovery
+
+Task results are JSON on standard output. The EPUB commands use `status` values `pass`, `unchanged`, `review`, or `incomplete`. `pass` and `unchanged` exit with 0. `review` and `incomplete` exit with 1 and retain their result on standard output. The WeChat Reading CLI keeps its existing success payloads and exits with 0. Help and explicitly requested hidden terminal input use the usual text interface.
+
+An EPUB candidate exists when the result provides `output` and `candidate_sha256`. `structure_checked` and `fidelity_checks` identify the candidate checks that ran, and `residual_diagnostics` reports the remaining EPUBCheck diagnostic occurrences. Layout results describe sampled viewports and unverified rendering features in `coverage`. An `inspect` result covers the ZIP, protection markers, and package summary. It does not read chapters or run EPUBCheck or WebKit. Metadata values are limited to the first value per field and 256 characters per value. `issues` identifies incomplete package summaries.
+
+Failures write `error`, `code`, `stage`, and, when available, `report` to standard error. Parse errors exit with 2. Operations that cannot finish exit with 1. Use the code and stage to choose the next step.
+
+| Code | Recovery |
+| --- | --- |
+| `INVALID_ARGUMENTS`, `INPUT_UNAVAILABLE`, `OUTPUT_CONFLICT` | Correct the arguments or choose accessible input, an unused EPUB destination, and unused report paths. |
+| `INVALID_EPUB`, `UNSUPPORTED_EPUB`, `PROTECTED_EPUB` | Stop and inspect the input or request a supported, unprotected copy. |
+| `FILE_CHANGED`, `FIDELITY_FAILED`, `EPUBCHECK_FAILED` | Stop delivery. Reinspect the source or read the supplied report and resolve the failure before retrying. |
+| `REVIEW_REQUIRED`, `INVALID_IMAGE` | Obtain the needed user decision or a compatible replacement image. For historical diagnostics, compare the reports and get approval before using `--allow-existing-diagnostics`. |
+| `TOOL_UNAVAILABLE`, `NATIVE_FAILED`, `IO_ERROR` | Check the [runtime](runtime.md) or local file access. |
+| `CREDENTIAL_REQUIRED`, `INVALID_CREDENTIAL`, `KEYCHAIN_FAILED`, `SECURE_INPUT_UNAVAILABLE`, `CANCELLED` | Use the [credential guide](weread.md) when the user wants to continue. End the current operation on cancellation. |
+| `ACCESS_DENIED`, `RATE_LIMITED`, `REQUEST_TIMEOUT`, `REQUEST_FAILED` | Check access or wait out rate limits and transient failures. Continue pagination only from the last successful result. |
 
 ## Safety helpers
 

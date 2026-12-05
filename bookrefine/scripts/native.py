@@ -12,6 +12,7 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory, TemporaryFile
 
+from .cli_support import CommandError
 from .epub_paths import file_identity
 from .process_support import process_environment
 
@@ -28,7 +29,14 @@ def _toolchain(developer_dir: str, toolchains: str) -> tuple[str, tuple[str, ...
         env["TOOLCHAINS"] = toolchains
 
     def query(*args: str) -> str:
-        return subprocess.check_output([XCRUN, *args], env=env, stderr=subprocess.PIPE, timeout=30, text=True).strip()
+        try:
+            return subprocess.check_output(
+                [XCRUN, *args], env=env, stderr=subprocess.PIPE, timeout=30, text=True
+            ).strip()
+        except OSError, subprocess.SubprocessError:
+            raise CommandError(
+                "Swift or the macOS SDK is unavailable. Check xcrun and Xcode.", "TOOL_UNAVAILABLE"
+            ) from None
 
     compiler = query("--find", "swiftc")
     sdk = query("--sdk", "macosx", "--show-sdk-path")
@@ -92,7 +100,7 @@ def prune_native_cache(*, older_than_days: int = 30, keep_per_helper: int = 2) -
 
 def native_binary(source: Path) -> Path:
     if platform.system() != "Darwin" or int(platform.mac_ver()[0].split(".")[0]) < 26:
-        raise ValueError("BookRefine requires macOS 26 or later")
+        raise CommandError("BookRefine requires macOS 26 or later", "TOOL_UNAVAILABLE")
     CACHE.mkdir(mode=0o700, exist_ok=True)
     _check_cache()
     compiler, flags, toolchain = _toolchain(os.environ.get("DEVELOPER_DIR", ""), os.environ.get("TOOLCHAINS", ""))
@@ -117,9 +125,9 @@ def native_binary(source: Path) -> Path:
         if result.returncode:
             diagnostics.seek(0)
             message = diagnostics.read(4096).decode(errors="replace").strip()
-            raise ValueError(f"Swift compilation failed for {source.name}: {message}")
+            raise CommandError(f"Swift compilation failed for {source.name}: {message}", "NATIVE_FAILED")
         if not staged.is_file() or staged.is_symlink():
-            raise ValueError(f"Swift compiler did not produce an executable for {source.name}")
+            raise CommandError(f"Swift compiler did not produce an executable for {source.name}", "NATIVE_FAILED")
         staged.chmod(0o700)
         _check_binary(staged)
         with suppress(FileExistsError):

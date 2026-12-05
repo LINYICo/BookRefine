@@ -120,10 +120,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         if root.get("version") != "3.0":
             raise ValueError("Validate the EPUB 3 migration before checking layout")
         index = PackageIndex(root)
-        metadata = required(root, tag(OPF, "metadata"))
-        fixed_default = (
-            metadata.findtext(f"{tag(OPF, 'meta')}[@property='rendition:layout']") or ""
-        ).strip() == "pre-paginated"
+        required(root, tag(OPF, "metadata"))
         nav = None
         cover_image = None
         if len(index.with_property("nav")) > 1 or len(index.with_property("cover-image")) > 1:
@@ -176,10 +173,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
             if member is not None:
                 if first is None:
                     first = member
-                properties = ref.get("properties", "").split()
-                if "rendition:layout-pre-paginated" in properties or (
-                    fixed_default and "rendition:layout-reflowable" not in properties
-                ):
+                if index.fixed_layout(ref):
                     fixed.add(member)
         declared_docs = set(docs.values())
         parsed: dict[str, etree._Element | None] = {}

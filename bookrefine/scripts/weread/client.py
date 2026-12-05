@@ -50,17 +50,17 @@ class WeReadClient:
 
     def _request(self, api_name, **params):
         if "bookId" in params and not (isinstance(params["bookId"], str) and params["bookId"].strip()):
-            raise WeReadError("A book ID is required.")
+            raise WeReadError("A book ID is required.", "INVALID_ARGUMENTS")
         payload = {k: v for k, v in params.items() if v is not None}
         payload.update(api_name=api_name, skill_version=SKILL_VERSION)
         try:
             body = json.dumps(payload, allow_nan=False)
         except TypeError, ValueError, RecursionError:
-            raise WeReadError("Invalid gateway parameters.") from None
+            raise WeReadError("Invalid gateway parameters.", "INVALID_ARGUMENTS") from None
         if len(body) > MAX_REQUEST_BYTES:
-            raise WeReadError("Gateway request exceeds the 64 KiB limit.")
+            raise WeReadError("Gateway request exceeds the 64 KiB limit.", "INVALID_ARGUMENTS")
         if json.dumps(self._key)[1:-1] in body:
-            raise WeReadError("Request parameters contain a credential.")
+            raise WeReadError("Request parameters contain a credential.", "INVALID_ARGUMENTS")
         status = None
         deadline = monotonic() + MAX_REQUEST_SECONDS
 
@@ -79,9 +79,9 @@ class WeReadClient:
                     check_deadline()
                     status = response.status
                     if status in (401, 403):
-                        raise WeReadError("Authentication or access denied.")
+                        raise WeReadError("Authentication or access denied.", "ACCESS_DENIED")
                     if status == 429:
-                        raise WeReadError("Rate limited. Try again later.")
+                        raise WeReadError("Rate limited. Try again later.", "RATE_LIMITED")
                     if status == 204 or 300 <= status < 400:
                         raise WeReadError(f"Gateway HTTP error {status}.")
                     transfer = response.getheader("Transfer-Encoding")
@@ -124,8 +124,10 @@ class WeReadClient:
             _check_response_values(data, self._key)
             check_deadline()
             return data
+        except WeReadError:
+            raise
         except TimeoutError:
-            error = "Gateway request timed out."
+            raise WeReadError("Gateway request timed out.", "REQUEST_TIMEOUT") from None
         except http.client.IncompleteRead:
             error = "Incomplete gateway response."
         except OSError, http.client.HTTPException:
@@ -146,20 +148,20 @@ class WeReadClient:
             or type(scope) is not int
             or scope not in SEARCH_SCOPES
         ):
-            raise WeReadError("Supply a search term, context and supported book search scope.")
+            raise WeReadError("Supply a search term, context and supported book search scope.", "INVALID_ARGUMENTS")
         if len(keyword) + len(context) > MAX_REQUEST_BYTES:
-            raise WeReadError("Gateway request exceeds the 64 KiB limit.")
+            raise WeReadError("Gateway request exceeds the 64 KiB limit.", "INVALID_ARGUMENTS")
         if (count is not None and (type(count) is not int or count < 1)) or (
             cursor is not None and (type(cursor) is not int or cursor < 0)
         ):
-            raise WeReadError("Count must be positive and cursor nonnegative.")
+            raise WeReadError("Count must be positive and cursor nonnegative.", "INVALID_ARGUMENTS")
         if not isinstance(seen_cursors, (tuple, list, set, frozenset)) or any(
             type(value) is not int or value < 0 for value in seen_cursors
         ):
-            raise WeReadError("Cursor history must contain nonnegative integers.")
+            raise WeReadError("Cursor history must contain nonnegative integers.", "INVALID_ARGUMENTS")
         history = set(seen_cursors)
         if cursor in history:
-            raise WeReadError("Requested cursor already appears in pagination history.")
+            raise WeReadError("Requested cursor already appears in pagination history.", "INVALID_ARGUMENTS")
         data = self._request("/store/search", count=count, maxIdx=cursor, keyword=keyword, context=context, scope=scope)
         next_cursor = None
         overview = scope == 0 and not cursor and isinstance(data.get("sid"), str) and data["sid"]

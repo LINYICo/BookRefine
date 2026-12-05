@@ -1,11 +1,10 @@
 """JSON command line for the BookRefine skill."""
 
 import argparse
-import json
 import os
 import sys
 
-from ..cli_support import ArgumentParser, print_error
+from ..cli_support import ArgumentParser, CommandError, print_error, print_result
 from . import auth
 from .client import SEARCH_SCOPES, WeReadClient
 
@@ -45,10 +44,13 @@ def main(argv=None):
                     result["upgrade_info"] = verification["data"]["upgrade_info"]
         else:
             result = getattr(WeReadClient(auth.read_key()), command)(**params)
-    except auth.WeReadError as exc:
-        print_error(exc)
+    except CommandError as exc:
+        print_error(exc, command)
         return 1
-    print(json.dumps(result))
+    except KeyboardInterrupt:
+        print_error(CommandError("Operation cancelled.", "CANCELLED"), command)
+        return 1
+    print_result(result)
     return 0
 
 

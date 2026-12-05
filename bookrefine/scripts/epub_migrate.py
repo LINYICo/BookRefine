@@ -8,7 +8,9 @@ from tempfile import TemporaryDirectory
 from lxml import etree
 
 from . import epub_safe
+from .cli_support import CommandError
 from .epub_package import PackageIndex
+from .epub_paths import check_epub_output
 from .epub_safe import (
     DC,
     EPUB,
@@ -207,8 +209,7 @@ def _migrate_document(
 
 
 def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path) -> dict:
-    if output.suffix.lower() != ".epub" or output.exists(follow_symlinks=False):
-        raise ValueError("Choose a readable source and an unused .epub destination")
+    check_epub_output(output)
     replacements: dict[str, bytes | epub_safe._StagedMember] = {}
     with (
         TemporaryDirectory(prefix=".bookrefine-migration-", dir=output.parent) as folder,
@@ -219,7 +220,7 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
         assert source_digest is not None
         names = set(archive.namelist())
         if root.get("version") != "2.0":
-            raise ValueError("Migration expects an EPUB 2 package")
+            raise CommandError("Migration expects an EPUB 2 package", "UNSUPPORTED_EPUB")
         metadata = required(root, tag(OPF, "metadata"))
         title = required(metadata, tag(DC, "title")).text or ""
         language = required(metadata, tag(DC, "language")).text or ""

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from lxml import etree
 
 OPF = "http://www.idpf.org/2007/opf"
+METADATA_FIELDS = ("title", "creator", "language", "publisher", "description", "date")
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +26,9 @@ class PackageIndex:
         if len(manifests) != 1 or len(spines) != 1:
             raise ValueError("Expected one OPF manifest and spine")
         self.manifest, self.spine = manifests[0], spines[0]
+        self.fixed_default = (
+            root.findtext(f"{{{OPF}}}metadata/{{{OPF}}}meta[@property='rendition:layout']") or ""
+        ).strip() == "pre-paginated"
         self.by_id: dict[str, ManifestEntry] = {}
         for element in self.manifest.iterchildren(f"{{{OPF}}}item"):
             identifier = element.get("id", "")
@@ -44,3 +48,9 @@ class PackageIndex:
 
     def with_property(self, name: str) -> list[ManifestEntry]:
         return [item for item in self.items if name in item.properties]
+
+    def fixed_layout(self, ref: etree._Element) -> bool:
+        properties = ref.get("properties", "").split()
+        return "rendition:layout-pre-paginated" in properties or (
+            self.fixed_default and "rendition:layout-reflowable" not in properties
+        )

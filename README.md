@@ -61,13 +61,13 @@ xcrun swift --version
 
 All direct software dependencies follow the **Latest** stable release policy. uv selects compatible releases without package version pins. The Python minimum in `pyproject.toml` specifies language compatibility.
 
-Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip), extract it, and copy `bookrefine/` into the agent client's skill directory. For Codex, use `~/.agents/skills/`. Follow the installed version's runtime instructions. The [main branch guide](bookrefine/SKILL.md#runtime) describes the development version.
+Download [BookRefine.zip](https://github.com/LINYICo/BookRefine/releases/latest/download/BookRefine.zip), extract it, and copy `bookrefine/` into the agent client's skill directory. For Codex, use `~/.agents/skills/`. Follow the installed version's [runtime setup](bookrefine/references/runtime.md).
 
 ## Usage
 
 Ask `$bookrefine` to refine an EPUB, migrate it to EPUB 3, or inspect its layout. Select any replacement cover yourself. Configure a [WeChat Reading API key](bookrefine/references/weread.md) for book queries.
 
-From the installed skill directory, run `.venv/bin/python -m scripts.epub_workflow --help` for migration, metadata, cover replacement, and layout commands. For body text, footnotes, and navigation changes, the agent edits publication resources with [lxml and the safety helpers](bookrefine/references/editing.md).
+Run `.venv/bin/python -m scripts.epub_workflow inspect source.epub` from the installed skill directory for a read-only package summary. Run the same module with `--help` for migration, metadata, cover replacement, and layout commands. For body text, footnotes, and navigation changes, use [lxml and the safety helpers](bookrefine/references/editing.md).
 
 See [validation and delivery](bookrefine/references/validation.md) for platform requirements and preview limitations.
 

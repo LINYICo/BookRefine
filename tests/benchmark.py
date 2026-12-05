@@ -29,7 +29,7 @@ def measure(source: Path, operation: str, repeat: int, original_title: str | Non
         with TemporaryDirectory(prefix="bookrefine-benchmark-") as folder:
             work = Path(folder)
             command = [sys.executable, "-m", "scripts.epub_workflow", operation, str(source)]
-            if operation != "layout":
+            if operation not in {"layout", "inspect"}:
                 command.extend([str(work / "candidate.epub"), "--reports", str(work / "reports")])
             if operation == "metadata":
                 title = f"BookRefine benchmark {index}"
@@ -50,16 +50,19 @@ def measure(source: Path, operation: str, repeat: int, original_title: str | Non
                 if not isinstance(payload, dict):
                     raise ValueError("Invalid benchmark result")
                 candidate = work / "candidate.epub"
-                status = payload.get("status", payload.get("action", "failed"))
+                status = payload.get("status") if operation in {"layout", "inspect"} else payload.get("action")
                 if operation == "migrate" and payload.get("structure_checked") is True:
                     status = "migrate"
                 if not isinstance(status, str):
                     raise ValueError("Invalid benchmark status")
-                if operation == "layout":
-                    valid = (status, result.returncode) in {("pass", 0), ("review", 1), ("incomplete", 1)}
+                if operation in {"layout", "inspect"}:
+                    valid = (status, result.returncode) in {("pass", 0), ("incomplete", 1)} or (
+                        operation == "layout" and (status, result.returncode) == ("review", 1)
+                    )
                 else:
                     valid = (
                         result.returncode == 0
+                        and payload.get("status", "pass") == "pass"
                         and status in ({"migrate"} if operation == "migrate" else {"edit", "migrate"})
                         and candidate.is_file()
                         and payload.get("candidate_sha256") == sha256_file(candidate)
@@ -83,7 +86,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("book", type=Path)
     parser.add_argument("--repeat", type=int, default=3)
-    parser.add_argument("--operation", action="append", choices=("metadata", "migrate", "layout"))
+    parser.add_argument("--operation", action="append", choices=("inspect", "metadata", "migrate", "layout"))
     args = parser.parse_args()
     if not 1 <= args.repeat <= 10:
         parser.error("repeat must be between 1 and 10")
