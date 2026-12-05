@@ -49,7 +49,9 @@ Report document-based platform checks, EPUBCheck, integrity, and WebKit results 
 
 Task results are JSON on standard output. The EPUB commands use `status` values `pass`, `unchanged`, `review`, or `incomplete`. `pass` and `unchanged` exit with 0. `review` and `incomplete` exit with 1 and retain their result on standard output. The WeChat Reading CLI keeps its existing success payloads and exits with 0. Help and explicitly requested hidden terminal input use the usual text interface.
 
-An EPUB candidate exists when the result provides `output` and `candidate_sha256`. `structure_checked` and `fidelity_checks` identify the candidate checks that ran, and `residual_diagnostics` reports the remaining EPUBCheck diagnostic occurrences. Layout results describe sampled viewports and unverified rendering features in `coverage`. An `inspect` result covers the ZIP, protection markers, and package summary. It does not read chapters or run EPUBCheck or WebKit. Metadata values are limited to the first value per field and 256 characters per value. `issues` identifies incomplete package summaries.
+An EPUB candidate exists when the result provides `output` and `candidate_sha256`. `structure_checked` and `fidelity_checks` identify the candidate checks that ran, and `residual_diagnostics` reports the remaining EPUBCheck diagnostic occurrences. Layout results describe sampled viewports and unverified rendering features in `coverage`.
+
+For `inspect`, `scope: "package"` limits `status` to ZIP preflight, protection markers, and the OPF summary. The summary checks the declared navigation and cover media types and whether they point to nonempty local ZIP members. It skips chapter and resource contents, archive hashing, EPUBCheck, and WebKit. It reports the first metadata element per field, trims surrounding whitespace, and limits each value to 256 characters. See `issues` for unresolved declarations.
 
 Failures write `error`, `code`, `stage`, and, when available, `report` to standard error. Parse errors exit with 2. Operations that cannot finish exit with 1. Use the code and stage to choose the next step.
 
@@ -59,7 +61,9 @@ If the temporary migration for an EPUB 2 layout check fails at the EPUBCheck sta
 | --- | --- |
 | `INVALID_ARGUMENTS`, `INPUT_UNAVAILABLE`, `OUTPUT_CONFLICT` | Correct the arguments or choose accessible input, an unused EPUB destination, and unused report paths. |
 | `INVALID_EPUB`, `UNSUPPORTED_EPUB`, `PROTECTED_EPUB` | Stop and inspect the input or request a supported, unprotected copy. |
-| `FILE_CHANGED`, `FIDELITY_FAILED`, `EPUBCHECK_FAILED` | Stop delivery. Reinspect the source or read the supplied report and resolve the failure before retrying. |
+| `FILE_CHANGED`, `FIDELITY_FAILED` | Stop delivery and reinspect the source and any authorized edits. |
+| `EPUBCHECK_DIAGNOSTICS` | Review the retained JSON report for new diagnostics or residual migration diagnostics. |
+| `EPUBCHECK_FAILED`, `EPUBCHECK_TIMEOUT`, `EPUBCHECK_REPORT_INVALID`, `EPUBCHECK_REPORT_INCOMPLETE` | Check the retained log when available. Restore a working validator and repeat validation with unused report paths. |
 | `REVIEW_REQUIRED`, `INVALID_IMAGE` | Obtain the needed user decision or a compatible replacement image. For historical diagnostics, compare the reports and get approval before using `--allow-existing-diagnostics`. |
 | `TOOL_UNAVAILABLE`, `NATIVE_FAILED`, `IO_ERROR` | Check the [runtime](runtime.md) or local file access. |
 | `CREDENTIAL_REQUIRED`, `INVALID_CREDENTIAL`, `KEYCHAIN_FAILED`, `SECURE_INPUT_UNAVAILABLE`, `CANCELLED` | Use the [credential guide](weread.md) when the user wants to continue. End the current operation on cancellation. |

@@ -43,8 +43,8 @@ def stage_members(
 ) -> list[str]:
     skipped = []
     total = 0
-    ranks = {member: rank for rank, member in enumerate(priority or [])}
-    for member in sorted(types, key=lambda name: (ranks.get(name, len(ranks)), name)):
+    prioritized = dict.fromkeys(member for member in priority or () if member in types)
+    for member in (*prioritized, *sorted(types.keys() - prioritized.keys())):
         info = archive.getinfo(member)
         if info.is_dir() or info.file_size > MAX_RESOURCE_BYTES or total + info.file_size > MAX_PREVIEW_BYTES:
             skipped.append(member)
@@ -79,9 +79,8 @@ def identify_cover(
     if not cover_image:
         return None
     candidates: list[str] = []
-    if nav:
-        parsed[nav] = _preview_document(archive, nav)
-    if nav and (doc := parsed[nav]) is not None:
+    if nav and (doc := _preview_document(archive, nav)) is not None:
+        parsed[nav] = doc
         for landmark in doc.iter(tag(XHTML, "nav")):
             if "landmarks" not in landmark.get(tag(EPUB, "type"), "").split():
                 continue
@@ -101,6 +100,8 @@ def identify_cover(
         if member not in docs:
             continue
         doc = parsed[member] if member in parsed else _preview_document(archive, member)
+        if member == fallback:
+            parsed[member] = doc
         body = doc.find(tag(XHTML, "body")) if doc is not None else None
         if body is None or any(text.strip() for text in body.itertext()):
             continue
@@ -128,8 +129,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         docs = {}
         files = {}
         blocked = []
-        for item in index.items:
-            identifier = item.identifier
+        for identifier, item in index.by_id.items():
             kind = item.media_type
             if kind not in PREVIEW_TYPES:
                 continue
@@ -180,8 +180,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         cover = identify_cover(
             archive, package, root, nav if nav in known else None, cover_image, declared_docs & known, first, parsed
         )
-        if cover is not None:
-            ordered = [member for member in ordered if member != cover]
+        ordered = [member for member in ordered if member != cover]
         ordered_set = set(ordered)
         if members:
             chosen = list(dict.fromkeys(members))
@@ -193,11 +192,9 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
             for feature in ("svg", "mathml"):
                 special = next(
                     (
-                        docs[item.identifier]
-                        for item in index.items
-                        if feature in item.properties
-                        and item.identifier in docs
-                        and docs[item.identifier] in available_ordered
+                        member
+                        for identifier, member in docs.items()
+                        if feature in index.by_id[identifier].properties and member in available_ordered
                     ),
                     None,
                 )
@@ -252,7 +249,7 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         )
         if cover_image is not None:
             priority.append(cover_image)
-        unavailable.extend(stage_members(archive, stage, files, priority=list(dict.fromkeys(priority))))
+        unavailable.extend(stage_members(archive, stage, files, priority=priority))
         check_file_identity(path, initial, "Source EPUB changed during preview staging")
         raster = {member: fmt for member, fmt in files.items() if fmt in RASTER_TYPES}
         cover_members = [cover_image] if cover_image is not None and cover_image in raster else []
@@ -263,8 +260,8 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
             files.pop(item["member"])
         if cover_image and cover_image not in files:
             unavailable.append(cover_image)
-        skipped = sorted(set(chosen) & fixed)
-        render = [member for member in chosen if member not in fixed and member in files]
+        skipped = sorted(selected & fixed)
+        render = [member for member in chosen if member in files]
         checks = run_native("layout", stage, files, *render) if render else []
         check_file_identity(path, initial, "Source EPUB changed during layout checks")
     for item in checks:
@@ -276,22 +273,28 @@ def check_layout(source: Path | CheckedPackage, members: list[str]) -> dict:
         item["missing_images"] = sum(not img["loaded"] for img in item.get("images", []))
     completed = sum(not row.get("incomplete", False) for row in checks)
     requested = len(VIEWPORT_WIDTHS) * len(chosen)
-    incomplete_reasons = []
-    if unsupported_spine:
-        incomplete_reasons.append("unsupported_or_missing_spine")
-    if skipped:
-        incomplete_reasons.append("fixed_layout")
-    if completed != requested:
-        incomplete_reasons.append("missing_measurements")
-    review_reasons = []
-    if image_issues:
-        review_reasons.append("image_issues")
-    if unavailable:
-        review_reasons.append("unavailable_resources")
-    if blocked:
-        review_reasons.append("blocked_manifest_resources")
-    if any((row.get("overflow") and row["member"] != cover) or row.get("missing_images") for row in checks):
-        review_reasons.append("layout_issues")
+    incomplete_reasons = [
+        reason
+        for reason, needed in (
+            ("unsupported_or_missing_spine", bool(unsupported_spine)),
+            ("fixed_layout", bool(skipped)),
+            ("missing_measurements", completed != requested),
+        )
+        if needed
+    ]
+    review_reasons = [
+        reason
+        for reason, needed in (
+            ("image_issues", bool(image_issues)),
+            ("unavailable_resources", bool(unavailable)),
+            ("blocked_manifest_resources", bool(blocked)),
+            (
+                "layout_issues",
+                any((row.get("overflow") and row["member"] != cover) or row.get("missing_images") for row in checks),
+            ),
+        )
+        if needed
+    ]
     status = "incomplete" if incomplete_reasons else "review" if review_reasons else "pass"
     return {
         "status": status,

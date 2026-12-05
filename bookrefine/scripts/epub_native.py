@@ -54,20 +54,21 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
     if mode not in ("layout", "raster"):
         raise ValueError("Invalid native preview mode")
     if mode == "raster":
-        if (
-            len(records) != len(types)
-            or any(not isinstance(row.get("member"), str) for row in records)
-            or {row["member"] for row in records} != set(types)
-        ):
+        if len(records) != len(types):
             raise ValueError("Native image report does not match the requested resources")
+        remaining = set(types)
         covers = set(members)
         for row in records:
-            if row.get("status") not in ("ok", "invalid_image", "image_limit"):
+            member, status = row.get("member"), row.get("status")
+            if not isinstance(member, str) or member not in remaining:
+                raise ValueError("Native image report does not match the requested resources")
+            remaining.remove(member)
+            if status not in ("ok", "invalid_image", "image_limit"):
                 raise ValueError("Invalid native image status")
-            if row["status"] == "ok":
+            if status == "ok":
                 dimensions = row.get("dimensions")
                 count = row.get("frame_count")
-                pixel_limit = 40_000_000 if row["member"] in covers else 5_600_000
+                pixel_limit = 40_000_000 if member in covers else 5_600_000
                 if (
                     not isinstance(dimensions, list)
                     or len(dimensions) != 2
@@ -78,11 +79,12 @@ def validate_native_report(mode: str, records: object, types: dict[str, str], me
                 ):
                     raise ValueError("Invalid native image measurement")
         return
-    expected = [(member, width) for member in members for width in VIEWPORT_WIDTHS]
-    actual = [(row.get("member"), row.get("width")) for row in records]
-    if actual != expected or any(type(width) is not int for _, width in actual):
+    if len(records) != len(members) * len(VIEWPORT_WIDTHS):
         raise ValueError("Native layout report does not match the requested pages")
-    for row in records:
+    expected = ((member, width) for member in members for width in VIEWPORT_WIDTHS)
+    for row, requested in zip(records, expected, strict=True):
+        if (row.get("member"), row.get("width")) != requested or type(row.get("width")) is not int:
+            raise ValueError("Native layout report does not match the requested pages")
         if "incomplete" in row and type(row["incomplete"]) is not bool:
             raise ValueError("Invalid native layout status")
         if row.get("incomplete") is True:

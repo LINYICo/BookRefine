@@ -16,6 +16,7 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 import pytest
 
 from bookrefine.scripts import epub_safe
+from bookrefine.scripts.cli_support import CommandError
 from tests.epub_fixtures import make_bilingual_epub3, make_multichapter_epub2, make_valid_png
 
 
@@ -266,8 +267,13 @@ public static void main(String[] args) throws Exception {
                 diagnostics = epub_safe.run_epubcheck(source, report, str(executable))
                 assert not diagnostics.occurrences
             else:
-                with pytest.raises(exception, match=message or None):
+                with pytest.raises(exception, match=message or None) as caught:
                     epub_safe.run_epubcheck(source, report, str(executable))
+                if outcome != "interrupt":
+                    assert isinstance(caught.value, CommandError)
+                    expected = "EPUBCHECK_TIMEOUT" if outcome == "timeout" else "EPUBCHECK_REPORT_INCOMPLETE"
+                    assert caught.value.code == expected
+                    assert caught.value.stage == "epubcheck" and caught.value.report == report.with_suffix(".log")
         pid = int(pidfile.read_text())
         deadline = time.monotonic() + 3
         while True:
@@ -321,10 +327,33 @@ def test_epubcheck_rejects_oversized_and_malformed_reports(tmp_path, index):
     )
     executable.chmod(0o700)
 
-    with (
-        pytest.raises(ValueError, match=diagnostic),
-    ):
+    with pytest.raises(CommandError, match=diagnostic) as caught:
         epub_safe.run_epubcheck(source, report, str(executable))
+    assert caught.value.code == ("EPUBCHECK_REPORT_INVALID" if index < 5 else "EPUBCHECK_REPORT_INCOMPLETE")
+    assert caught.value.stage == "epubcheck" and caught.value.report == report.with_suffix(".log")
+    assert not report.exists()
+
+
+@pytest.mark.parametrize(
+    ("action", "code"),
+    [
+        ("sys.exit(2)", "EPUBCHECK_FAILED"),
+        ("sys.exit(0)", "EPUBCHECK_REPORT_INCOMPLETE"),
+        ("Path(sys.argv[-2]).symlink_to(sys.argv[-1])", "EPUBCHECK_REPORT_INVALID"),
+        ("Path(sys.argv[-1]).unlink()", "FILE_CHANGED"),
+    ],
+)
+def test_epubcheck_distinguishes_execution_failure_missing_report_and_removed_input(tmp_path, action, code):
+    source = tmp_path / "fixture.epub"
+    make_bilingual_epub3(source)
+    report = tmp_path / "check.json"
+    executable = tmp_path / "validator"
+    executable.write_text(f"#!{sys.executable}\nimport sys\nfrom pathlib import Path\n{action}\n")
+    executable.chmod(0o700)
+    with pytest.raises(CommandError) as caught:
+        epub_safe.run_epubcheck(source, report, str(executable))
+    assert caught.value.code == code and caught.value.stage == "epubcheck"
+    assert caught.value.report == report.with_suffix(".log") and report.with_suffix(".log").is_file()
     assert not report.exists()
 
 

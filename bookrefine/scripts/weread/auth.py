@@ -39,7 +39,7 @@ def _credential(action: str, value: str | None = None) -> str | None:
             check=False,
         )
         if result.returncode == 0:
-            return checked_key(result.stdout.decode()) if action == "get" else None
+            return result.stdout.decode() if action == "get" else None
         if result.returncode == 3 and action == "get":
             return None
         if result.returncode == 4 and action == "prompt":

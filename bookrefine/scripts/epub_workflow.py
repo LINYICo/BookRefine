@@ -2,6 +2,7 @@ import sys
 from collections.abc import Callable, Sequence
 from functools import partial
 from pathlib import Path
+from subprocess import SubprocessError
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile
 from zlib import error as DecompressionError
@@ -41,7 +42,7 @@ def edit_book(
     source: Path, output: Path, reports: Path, operation: Callable[[Path | CheckedPackage, Path, Path], dict]
 ) -> dict:
     check_epub_output(output)
-    with validation_session(), checked_package(source, editing=True) as book:
+    with checked_package(source, editing=True) as book:
         version = book.root.get("version")
         if version == "3.0":
             return operation(book, output, reports)
@@ -49,7 +50,7 @@ def edit_book(
             raise CommandError("Unsupported EPUB version", "UNSUPPORTED_EPUB")
         from .epub_migrate import migrate_epub2
 
-        with TemporaryDirectory(prefix=".bookrefine-migrate-", dir=output.parent) as folder:
+        with validation_session(), TemporaryDirectory(prefix=".bookrefine-migrate-", dir=output.parent) as folder:
             baseline = Path(folder) / "baseline.epub"
             candidate = Path(folder) / "candidate.epub"
             migration = migrate_epub2(book, baseline, reports / "migration")
@@ -123,20 +124,25 @@ def inspect_book(source: Path) -> dict:
         def member_path(item: ManifestEntry | None) -> str | None:
             if item is None:
                 return None
-            target = local_reference(book.member, item.href)
-            if target is None or target[1] or target[0] in reserved:
-                return None
             try:
+                target = local_reference(book.member, item.href)
+                if target is None or target[1] or target[0] in reserved:
+                    return None
                 info = book.archive.getinfo(target[0])
-            except KeyError:
+            except KeyError, ValueError:
                 return None
-            return None if info.is_dir() else info.filename
+            return info.filename if info.file_size and not info.is_dir() else None
 
-        def declared(items: Sequence[ManifestEntry | None], label: str) -> dict[str, str] | None:
+        def declared(items: Sequence[ManifestEntry | None], label: str, media_type: str | None = None) -> dict | None:
             item = items[0] if len(items) == 1 else None
-            if item is not None and (member := member_path(item)) is not None:
-                return {"member": member, "media_type": item.media_type}
-            if items or label == "navigation":
+            if item is not None:
+                kind = item.media_type
+                correct_type = (
+                    kind == media_type if media_type else kind.startswith("image/") and bool(kind[6:].strip())
+                )
+                if correct_type and (member := member_path(item)) is not None:
+                    return {"member": member, "media_type": kind}
+            if items or media_type:
                 issues.add(f"unresolved_{label}")
             return None
 
@@ -170,9 +176,8 @@ def inspect_book(source: Path) -> dict:
                 issues.add("non_xhtml_spine")
         if not index.refs:
             issues.add("empty_spine")
-        cover = declared(covers, "cover")
-        nav = declared(navigation, "navigation")
         summary = {
+            "scope": "package",
             "version": version,
             "opf": book.member,
             "protected": False,
@@ -187,8 +192,10 @@ def inspect_book(source: Path) -> dict:
                 "first_linear_xhtml": first,
                 "progression": index.spine.get("page-progression-direction", "default"),
             },
-            "cover": cover,
-            "navigation": nav,
+            "cover": declared(covers, "cover"),
+            "navigation": declared(
+                navigation, "navigation", "application/x-dtbncx+xml" if version == "2.0" else "application/xhtml+xml"
+            ),
             "status": "incomplete" if issues else "pass",
         }
         if issues:
@@ -243,7 +250,7 @@ def main(argv=None):
     except CommandError as error:
         print_error(error, args.command)
         return 1
-    except (OSError, RuntimeError) as error:
+    except OSError as error:
         code = "OUTPUT_CONFLICT" if isinstance(error, FileExistsError) else "IO_ERROR"
         if isinstance(error, FileNotFoundError) and error.filename == str(args.source):
             code = "INPUT_UNAVAILABLE"
@@ -260,9 +267,13 @@ def main(argv=None):
         NotImplementedError,
         KeyError,
         TypeError,
+        RecursionError,
         etree.XMLSyntaxError,
     ) as error:
         print_error(CommandError(str(error), "INVALID_EPUB"), args.command)
+        return 1
+    except SubprocessError:
+        print_error(CommandError("Native checks did not complete.", "NATIVE_FAILED"), args.command)
         return 1
     status = result.setdefault("status", "unchanged" if result.get("action") == "keep" else "pass")
     print_result(result)

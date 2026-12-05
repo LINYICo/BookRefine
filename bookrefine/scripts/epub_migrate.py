@@ -44,9 +44,9 @@ def _unused_name(stem: str, used: set[str], suffix: str = "") -> str:
 
 def migrate_metadata(metadata: etree._Element, used_ids: set[str]) -> None:
     for index, element in enumerate(list(metadata), 1):
-        if not isinstance(element.tag, str) or etree.QName(element).namespace != DC:
+        if not isinstance(element.tag, str) or not element.tag.startswith(f"{{{DC}}}"):
             continue
-        local = etree.QName(element).localname
+        local = element.tag.rpartition("}")[2]
         labels = [("file-as", "file-as", None), ("role", "role", "marc:relators")]
         if local == "identifier":
             labels = [("scheme", "identifier-type", None)]
@@ -145,7 +145,7 @@ def navigation(ncx, ncx_path, nav_path, documents, uid, language, guide):
             add_points(point, add_link(listing, target, label))
 
     add_points(required(ncx, tag(NCX, "navMap")), toc)
-    if not len(toc.findall(tag(XHTML, "ol"))):
+    if toc.find(tag(XHTML, "ol")) is None:
         raise ValueError("NCX has no navigation points")
     pages = list(ncx.iter(tag(NCX, "pageTarget")))
     if pages:
@@ -181,23 +181,26 @@ def _migrate_document(
     doc = epub_safe.parse_legacy_xhtml(raw).getroot()
     if doc.tag != tag(XHTML, "html") or next(doc.iter(etree.Entity), None) is not None:
         raise ValueError(f"Review unsupported XHTML markup or entity: {member}")
-    if needed:
-        counts = Counter(value for element in doc.iter() if (value := element.get("id")) in needed)
-        for fragment in needed:
-            if counts[fragment] != 1:
-                raise ValueError(f"Missing or ambiguous navigation fragment: {member}#{fragment}")
-    for element in doc.xpath("//*[@id='']"):
-        del element.attrib["id"]
+    counts: Counter = Counter()
     properties = set(item.get("properties", "").split())
-    for prop, namespace in (("svg", SVG), ("mathml", MATHML)):
-        if next(doc.iter(tag(namespace, prop if prop == "svg" else "math")), None) is not None:
-            properties.add(prop)
+    svg, math, image = tag(SVG, "svg"), tag(MATHML, "math"), tag(XHTML, "img")
+    for element in doc.iter():
+        identifier = element.get("id")
+        if identifier == "":
+            del element.attrib["id"]
+        elif identifier in needed:
+            counts[identifier] += 1
+        if element.tag == svg:
+            properties.add("svg")
+        elif element.tag == math:
+            properties.add("mathml")
+        elif is_cover and element.tag == image and element.get("alt") is None:
+            element.set("alt", title)
+    for fragment in needed:
+        if counts[fragment] != 1:
+            raise ValueError(f"Missing or ambiguous navigation fragment: {member}#{fragment}")
     if properties:
         item.set("properties", " ".join(sorted(properties)))
-    if is_cover:
-        for img in doc.iter(tag(XHTML, "img")):
-            if img.get("alt") is None:
-                img.set("alt", title)
 
     head = required(doc, tag(XHTML, "head"))
     heading = head.find(tag(XHTML, "title"))
@@ -218,7 +221,6 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
         _, archive, package, root, source_digest, _ = book
         root = deepcopy(root)
         assert source_digest is not None
-        names = set(archive.namelist())
         if root.get("version") != "2.0":
             raise CommandError("Migration expects an EPUB 2 package", "UNSUPPORTED_EPUB")
         metadata = required(root, tag(OPF, "metadata"))
@@ -243,7 +245,9 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
             raise ValueError("NCX manifest reference must identify a whole document")
         ncx_bytes = epub_safe.read_xml_member(archive, ncx_path)
         ncx = epub_safe.parse_xml(ncx_bytes).getroot()
-        nav_path = _unused_name(posixpath.join(posixpath.dirname(package), "bookrefine-nav"), names, ".xhtml")
+        nav_path = _unused_name(
+            posixpath.join(posixpath.dirname(package), "bookrefine-nav"), set(archive.namelist()), ".xhtml"
+        )
         used_ids = {value for element in root.iter() if (value := element.get("id"))}
         nav_id = _unused_name("bookrefine-nav", used_ids)
         cover_meta = metadata.findall(f"{tag(OPF, 'meta')}[@name='cover']")
@@ -272,26 +276,23 @@ def migrate_epub2(source: Path | CheckedPackage, output: Path, report_dir: Path)
             root.remove(tours)
 
         documents = {}
-        for item in index.items:
+        input_bytes = 0
+        for item in index.by_id.values():
             if item.media_type != "application/xhtml+xml":
                 continue
             member, fragment = local_target(package, item.href)
             if fragment or member in documents:
                 raise ValueError("Duplicate or fragmented XHTML manifest resource requires review")
-            documents[member] = item.element
-        input_bytes = 0
-        for member in documents:
             info = archive.getinfo(member)
             if info.is_dir() or info.file_size > epub_safe.LIMIT_XML:
                 raise ValueError(f"Invalid or oversized migration XHTML member: {member}")
             input_bytes += info.file_size
             if input_bytes > MAX_MIGRATION_XML_BYTES:
                 raise ValueError("Migration XHTML input exceeds the cumulative size limit")
+            documents[member] = item.element
         nav, labels, fragments, ncx_changed = navigation(ncx, ncx_path, nav_path, documents, uid, language, guide)
-        if ncx_changed:
-            updated_ncx = serialize(ncx)
-            if updated_ncx != ncx_bytes:
-                replacements[ncx_path] = updated_ncx
+        if ncx_changed and (updated_ncx := serialize(ncx)) != ncx_bytes:
+            replacements[ncx_path] = updated_ncx
         del ncx, ncx_bytes
         if len(nav) > epub_safe.LIMIT_XML:
             raise ValueError("Migration navigation exceeds the XML size limit")

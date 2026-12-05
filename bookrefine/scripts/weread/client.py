@@ -40,7 +40,8 @@ def _check_response_values(value: object, key: str) -> None:
             _check_response_values(item, key)
     elif isinstance(value, dict):
         for name, item in value.items():
-            _check_response_values(name, key)
+            if key in name:
+                raise WeReadError("Invalid gateway response.")
             _check_response_values(item, key)
 
 
@@ -49,8 +50,6 @@ class WeReadClient:
         self._key = checked_key(api_key)
 
     def _request(self, api_name, **params):
-        if "bookId" in params and not (isinstance(params["bookId"], str) and params["bookId"].strip()):
-            raise WeReadError("A book ID is required.", "INVALID_ARGUMENTS")
         payload = {k: v for k, v in params.items() if v is not None}
         payload.update(api_name=api_name, skill_version=SKILL_VERSION)
         try:
@@ -140,6 +139,8 @@ class WeReadClient:
         raise WeReadError(error)
 
     def book(self, book_id):
+        if not isinstance(book_id, str) or not book_id.strip():
+            raise WeReadError("A book ID is required.", "INVALID_ARGUMENTS")
         return self._request("/book/info", bookId=book_id)
 
     def search(self, keyword, context, scope=10, count=None, cursor=None, *, seen_cursors=()):

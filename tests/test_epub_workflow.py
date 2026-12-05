@@ -143,10 +143,33 @@ def test_invalid_cli_arguments_return_json_without_echoing_input(entry_point, ca
     captured = capsys.readouterr()
     assert not captured.out
     assert json.loads(captured.err) == {
-        "error": "Invalid arguments. Use --help for usage.",
+        "error": "Argument command: invalid choice.",
         "code": "INVALID_ARGUMENTS",
         "stage": "arguments",
     }
+
+
+@pytest.mark.parametrize(
+    ("entry_point", "args", "diagnostic"),
+    [
+        (main, ["metadata", "source.epub", "output.epub"], "Missing required arguments: --reports."),
+        (main, ["metadata", "source.epub", "output.epub", "--reports"], "Argument --reports: expected one argument."),
+        (weread_main, ["search", "book", "--context", "test", "--scope", "24311"], "Argument --scope: invalid choice."),
+        (
+            weread_main,
+            ["search", "book", "--context", "test", "--count", "private-input"],
+            "Argument --count: invalid int value.",
+        ),
+        (weread_main, ["auth", "set", "--secret=private-input"], "Unrecognized arguments."),
+    ],
+)
+def test_cli_reports_argument_syntax_without_echoing_values(entry_point, args, diagnostic, capsys):
+    with pytest.raises(SystemExit) as error:
+        entry_point(args)
+    assert error.value.code == 2
+    captured = capsys.readouterr()
+    assert not captured.out
+    assert json.loads(captured.err) == {"error": diagnostic, "code": "INVALID_ARGUMENTS", "stage": "arguments"}
 
 
 def test_cli_without_lxml_reports_unavailable_runtime():
@@ -184,7 +207,7 @@ def test_inspect_reports_package_without_hashing_or_external_checks(
     captured = capsys.readouterr()
     result = json.loads(captured.out)
     assert not captured.err
-    assert result["status"] == "pass" and result["version"] == version
+    assert result["status"] == "pass" and result["version"] == version and result["scope"] == "package"
     assert result["protected"] is False and result["metadata"]["title"]
     assert result["spine"]["xhtml"] == ch_count and result["spine"]["first_linear_xhtml"]
     assert result["cover"]["media_type"] == "image/png" and result["navigation"]["member"]
@@ -208,7 +231,26 @@ def test_inspect_reports_incomplete_or_protected_input(tmp_path, capsys):
     assert not captured.out and json.loads(captured.err)["code"] == "PROTECTED_EPUB"
 
 
-def test_metadata_cli_reports_conflict_and_existing_epubcheck_diagnostics(tmp_path, capsys, monkeypatch):
+def test_inspect_reports_invalid_declarations_and_limits_metadata(tmp_path, capsys):
+    source, candidate = (tmp_path / f"{name}.epub" for name in ("source", "candidate"))
+    make_bilingual_epub3(source)
+    opf = "OPS/package.opf"
+    with ZipFile(source) as archive:
+        package = archive.read(opf)
+    package = package.replace(b'media-type="image/png"', b'media-type="text/plain"', 1)
+    package = package.replace(b'href="nav.xhtml"', b'href="nav.xhtml?bad"')
+    package = package.replace(b"<dc:title>", b"<dc:title>" + b"x" * 256)
+    package = package.replace(b"</dc:title>", b"</dc:title><dc:title>Other title</dc:title>")
+    epub_safe.replace_members(source, candidate, {opf: package})
+    assert main(["inspect", str(candidate)]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "incomplete" and result["issues"] == ["unresolved_cover", "unresolved_navigation"]
+    assert result["cover"] is None and result["navigation"] is None
+    assert result["metadata"]["title"] == "x" * 256
+
+
+@pytest.mark.parametrize(("historical", "code"), [(True, "REVIEW_REQUIRED"), (False, "EPUBCHECK_DIAGNOSTICS")])
+def test_metadata_cli_reports_conflict_and_epubcheck_diagnostics(tmp_path, capsys, monkeypatch, historical, code):
     from collections import Counter
 
     source = tmp_path / "source.epub"
@@ -225,13 +267,16 @@ def test_metadata_cli_reports_conflict_and_existing_epubcheck_diagnostics(tmp_pa
     def diagnostics(_source, report):
         report.parent.mkdir(parents=True, exist_ok=True)
         report.write_text("{}")
-        return epub_safe.Diagnostics("fixture", False, Counter({("WARNING", "W1", "warning", None, None): 1}))
+        occurrences = Counter()
+        if historical or report.name == "metadata.json":
+            occurrences[("WARNING", "W1", "warning", None, None)] = 1
+        return epub_safe.Diagnostics("fixture", False, occurrences)
 
     monkeypatch.setattr(epub_safe, "run_epubcheck", diagnostics)
     assert main(args) == 1
     result = capsys.readouterr()
     error = json.loads(result.err)
-    assert error["code"] == "REVIEW_REQUIRED" and error["stage"] == "epubcheck"
+    assert error["code"] == code and error["stage"] == "epubcheck"
     assert Path(error["report"]).is_file() and not result.out and not output.exists()
 
 

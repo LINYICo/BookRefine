@@ -40,7 +40,10 @@ def _toolchain(developer_dir: str, toolchains: str) -> tuple[str, tuple[str, ...
 
     compiler = query("--find", "swiftc")
     sdk = query("--sdk", "macosx", "--show-sdk-path")
-    sdk_build = query("--sdk", "macosx", "--show-sdk-build-version")
+    try:
+        sdk_build = (Path(sdk) / "System/Library/CoreServices/SystemVersion.plist").read_bytes()
+    except FileNotFoundError:
+        sdk_build = query("--sdk", "macosx", "--show-sdk-build-version").encode()
     # The driver launches a separate frontend. Check both binaries so a toolchain
     # update invalidates the cache without starting a compiler on every CLI run.
     driver = Path(compiler)

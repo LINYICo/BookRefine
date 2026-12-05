@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+## 2.3.0 - 2026-12-05
+
+### Optimizations
+
+- Reduce XHTML fidelity and migration passes, reuse manifest indexes, and read small ZIP central directories from the data already in memory.
+- Reuse parsed preview documents and streamline resource staging and native report checks. Reuse the installed SDK build metadata when locating cached Swift helpers.
+
+### Fixes
+
+- Separate validator failures, timeouts, incomplete or corrupted EPUBCheck reports, and publication diagnostics. Keep the available report or log in actionable errors.
+- Report missing or invalid CLI arguments without exposing supplied values.
+- Identify package-only inspection results and flag unresolved cover, navigation, and spine declarations.
+
 ## 2.2.0 - 2026-12-05
 
 ### Features

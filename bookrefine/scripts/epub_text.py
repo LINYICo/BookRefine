@@ -67,6 +67,13 @@ _BLOCK_TAGS = frozenset(
     }
 )
 _PREFORMATTED_TAGS = frozenset({"pre", "code", "textarea"})
+_WHITESPACE = re.compile(r"[ \t\r\n]+")
+
+
+def _collapse(text: str) -> str:
+    if "  " in text or "\t" in text or "\r" in text or "\n" in text:
+        return _WHITESPACE.sub(" ", text)
+    return text
 
 
 def _iter_reading_text(element: etree._Element, preserve_ws: bool = False) -> Iterator[tuple[str, bool]]:
@@ -74,20 +81,18 @@ def _iter_reading_text(element: etree._Element, preserve_ws: bool = False) -> It
     _require(not isinstance(element, etree._Entity), "Unresolved entity prevents reading-text comparison")
     if not isinstance(element.tag, str):
         return
-    local = etree.QName(element).localname.lower()
+    local = element.tag.rpartition("}")[2].lower()
     is_block = local in _BLOCK_TAGS
     is_pre = preserve_ws or local in _PREFORMATTED_TAGS or element.get(XML_SPACE) == "preserve"
 
     if is_block:
         yield "\n", False
-    if element.text:
-        text = element.text if is_pre else re.sub(r"[ \t\r\n]+", " ", element.text)
-        yield text, is_pre
+    if text := element.text:
+        yield text if is_pre else _collapse(text), is_pre
     for child in element:
         yield from _iter_reading_text(child, preserve_ws=is_pre)
-        if child.tail:
-            tail = child.tail if is_pre else re.sub(r"[ \t\r\n]+", " ", child.tail)
-            yield tail, is_pre
+        if tail := child.tail:
+            yield tail if is_pre else _collapse(tail), is_pre
     if is_block:
         yield "\n", False
 

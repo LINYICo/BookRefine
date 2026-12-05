@@ -256,7 +256,6 @@ func measurePage(_ url: URL, width: Int, height: Int, resources: LocalResources,
 @MainActor
 func inspectLayout(root: URL, types: [String: String], members: [String],
                    viewport: PreviewRequest.Viewport) async throws -> [LayoutReport] {
-    _ = NSApplication.shared
     guard NSApplication.shared.setActivationPolicy(.accessory) else { throw URLError(.cannotCreateFile) }
     let rules = """
     [
@@ -324,10 +323,10 @@ do {
         )
     } else {
         let covers = Set(request.members)
-        let result = types.keys.sorted().map { member in
+        let result = types.sorted { $0.key < $1.key }.map { member, mime in
             autoreleasepool {
                 let target = directory.appendingPathComponent(member).resolvingSymlinksInPath().standardizedFileURL
-                guard target.path.hasPrefix(directory.path + "/"), let mime = types[member] else {
+                guard target.path.hasPrefix(directory.path + "/") else {
                     return RasterReport(member: member, status: "invalid_image")
                 }
                 return inspectRaster(target, member: member, mime: mime, cover: covers.contains(member))

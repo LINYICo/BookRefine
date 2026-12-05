@@ -4,7 +4,7 @@ description: Inspect, edit, migrate, and validate EPUBs on macOS. Use for metada
 license: MIT
 compatibility: macOS 26 or later with uv, Swift 6, the macOS SDK, EPUBCheck, and Java.
 metadata:
-  version: "2.2.0"
+  version: "2.3.0"
 ---
 
 # BookRefine

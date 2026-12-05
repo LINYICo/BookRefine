@@ -18,7 +18,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import NamedTuple, Self, cast
 from urllib.parse import quote, unquote, urlsplit
-from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipExtFile, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipExtFile, ZipFile, ZipInfo
 
 from lxml import etree
 
@@ -94,10 +94,6 @@ def _replacement_size(data: bytes | _StagedMember) -> int:
     return len(data) if isinstance(data, bytes) else data.size
 
 
-def _replacement_digest(data: bytes | _StagedMember) -> str:
-    return sha256(data).hexdigest() if isinstance(data, bytes) else data.digest
-
-
 def parse_xml(data: bytes) -> etree._ElementTree:
     """Strictly parse XML/XHTML within LIMIT_XML with external entities and network DTD loading disabled."""
     _require(len(data) <= LIMIT_XML, f"XML payload exceeds size limit ({LIMIT_XML} bytes)")
@@ -133,6 +129,8 @@ def parse_legacy_xhtml(data: bytes) -> etree._ElementTree:
         return tree
     _require(not dtd.entities(), "Custom XHTML entity declarations require manual review")
     _require((info.encoding or "").lower() in {"utf-8", "ascii", "us-ascii"}, "Review legacy XHTML encoding")
+    if b"&" not in data:
+        return tree
 
     def replace_entity(match: re.Match[bytes]) -> bytes:
         value = match.group(1)
@@ -215,8 +213,12 @@ def _bounded_zip(stream: BufferedReader) -> ZipFile:
     _require(0 < count <= LIMIT_ENTRIES, "ZIP entry count outside supported limits")
     _require(0 < size <= LIMIT_CENTRAL_DIRECTORY, "ZIP central directory exceeds size limit")
     _require(offset + size == directory_end, "Invalid ZIP central directory offset")
-    stream.seek(offset)
-    directory = stream.read(size)
+    in_tail = offset - (end - len(tail))
+    if in_tail >= 0:
+        directory = memoryview(tail)[in_tail : in_tail + size]
+    else:
+        stream.seek(offset)
+        directory = stream.read(size)
     _require(len(directory) == size, "Truncated ZIP central directory")
     position = entries = 0
     while position < size:
@@ -262,8 +264,9 @@ def check_zip(archive: ZipFile, stream) -> set[str]:
         mode = stat.S_IFMT(info.external_attr >> 16)
         _require(mode != stat.S_IFLNK, f"ZIP symlink: {name}")
         _require(mode in {0, stat.S_IFREG, stat.S_IFDIR}, f"Unsupported ZIP entry type: {name}")
-        _require(not info.is_dir() or info.file_size == 0, f"ZIP directory contains data: {name}")
-        _require(mode != stat.S_IFDIR or info.is_dir(), f"ZIP directory has no trailing slash: {name}")
+        is_dir = info.is_dir()
+        _require(not is_dir or info.file_size == 0, f"ZIP directory contains data: {name}")
+        _require(mode != stat.S_IFDIR or is_dir, f"ZIP directory has no trailing slash: {name}")
         _require(info.compress_type in {ZIP_STORED, ZIP_DEFLATED}, f"Unsupported ZIP compression: {name}")
         _require(info.file_size <= LIMIT_MEMBER, f"ZIP entry exceeds size limit: {name}")
         total_size += info.file_size
@@ -274,18 +277,14 @@ def check_zip(archive: ZipFile, stream) -> set[str]:
     return names
 
 
-def protection_entries(names: set[str]) -> list[str]:
-    return sorted(PROTECTION & names)
-
-
-def member_hash(archive: ZipFile, name: str) -> str:
-    with archive.open(name) as handle:
+def member_hash(archive: ZipFile, member: str | ZipInfo) -> str:
+    with archive.open(member) as handle:
         return file_digest(cast("ZipExtFile", handle), "sha256").hexdigest()
 
 
 def archive_hashes(archive: ZipFile) -> dict[str, str]:
     """Hash file members, excluding empty directories."""
-    return {info.filename: member_hash(archive, info.filename) for info in archive.infolist() if not info.is_dir()}
+    return {info.filename: member_hash(archive, info) for info in archive.infolist() if not info.is_dir()}
 
 
 def tag(namespace: str, name: str) -> str:
@@ -337,12 +336,22 @@ def serialize(root: etree._Element, *, html: bool = False) -> bytes:
 
 
 @contextmanager
-def checked_epub(source: Path) -> Generator[ZipFile]:
-    _require(source.is_file(), "Source EPUB must be a regular file", code="INPUT_UNAVAILABLE")
-    with source.open("rb") as stream, _bounded_zip(stream) as archive:
-        protected = protection_entries(check_zip(archive, stream))
-        _require(not protected, f"Protected publication: {', '.join(protected)}", code="PROTECTED_EPUB")
-        yield archive
+def checked_epub(source: Path, *, identity: FileIdentity | None = None) -> Generator[ZipFile]:
+    if identity is None:
+        _require(source.is_file(), "Source EPUB must be a regular file", code="INPUT_UNAVAILABLE")
+    with source.open("rb") as stream:
+        info = os.fstat(stream.fileno())
+        _require(stat.S_ISREG(info.st_mode), "Source EPUB must be a regular file", code="INPUT_UNAVAILABLE")
+        _require(
+            identity is None or identity == file_identity(info),
+            "Source EPUB changed while opening",
+            code="FILE_CHANGED",
+        )
+        with _bounded_zip(stream) as archive:
+            protected = PROTECTION & check_zip(archive, stream)
+            if protected:
+                raise CommandError(f"Protected publication: {', '.join(sorted(protected))}", "PROTECTED_EPUB")
+            yield archive
 
 
 class CheckedPackage(NamedTuple):
@@ -365,15 +374,12 @@ def checked_package(
         check_file_identity(source.source, source.identity, "Source EPUB changed after package inspection")
         yield source
         return
-    initial = file_identity(source.stat())
-    with checked_epub(source) as archive:
+    info = source.stat()
+    _require(stat.S_ISREG(info.st_mode), "Source EPUB must be a regular file", code="INPUT_UNAVAILABLE")
+    initial = file_identity(info)
+    with checked_epub(source, identity=initial) as archive:
         stream = archive.fp
         assert stream is not None
-        _require(
-            initial == file_identity(os.fstat(stream.fileno())),
-            "Source EPUB changed while opening",
-            code="FILE_CHANGED",
-        )
         member, root = single_package(archive)
         digest = None
         if editing or (hash_legacy and root.get("version") == "2.0"):
@@ -418,26 +424,22 @@ def _spine_and_docs(
     *,
     read_text: bool,
     read_links: bool,
-) -> tuple[list, dict[str, str], dict[str, str], list[str]]:
+) -> tuple[tuple, dict[str, tuple[str | None, str | None]], set[str]]:
     archive, _, member_digests, package = snapshot
     pkg, root = package if package is not None else single_package(archive)
     index = PackageIndex(root)
     targets = {}
-    nav_docs = set()
     local_members = set()
-    for item in index.items:
+    for identifier, item in index.by_id.items():
         target = local_reference(pkg, item.href)
-        targets[item.identifier] = target
+        targets[identifier] = target
         if target is not None:
             member = target[0]
             _require(member not in local_members, f"Duplicate OPF manifest resource: {member}")
             local_members.add(member)
-            if "nav" in item.properties:
-                nav_docs.add(member)
     _require(bool(index.refs), f"Empty spine in OPF package: {pkg}")
     seq = []
-    text_hashes: dict[str, str] = {}
-    links: dict[str, str] = {}
+    documents: dict[str, tuple[str | None, str | None]] = {}
     skipped: set[str] = set()
     legacy = root.get("version") == "2.0"
     for ref in index.refs:
@@ -450,9 +452,10 @@ def _spine_and_docs(
         linear = ref.get("linear", "yes")
         _require(linear in {"yes", "no"}, f"Invalid spine linear flag: {linear!r}")
         seq.append((member, linear))
-        if not (read_text or read_links) or member in text_hashes or member in links or member in skipped:
+        if not (read_text or read_links) or member in documents or member in skipped:
             continue
-        if index.by_id[idref].media_type != "application/xhtml+xml" or member in nav_docs:
+        item = index.by_id[idref]
+        if item.media_type != "application/xhtml+xml" or "nav" in item.properties:
             skipped.add(member)
             continue
         key = (member, member_digests[member], legacy)
@@ -466,12 +469,8 @@ def _spine_and_docs(
                 _hash_reading_text(body) if read_text else None,
                 _hash_reading_links(body) if read_links else None,
             )
-        text_hash, reading_links = readings[key]
-        if text_hash is not None:
-            text_hashes[member] = text_hash
-        if reading_links is not None:
-            links[member] = reading_links
-    return [(pkg, index.spine.get("page-progression-direction", "default"), seq)], text_hashes, links, sorted(skipped)
+        documents[member] = readings[key]
+    return (pkg, index.spine.get("page-progression-direction", "default"), seq), documents, skipped
 
 
 def replace_members(
@@ -506,7 +505,7 @@ def _stage_members(
     removals: set[str] | None = None,
     book: CheckedPackage | None = None,
 ) -> Generator[_StagedEdit]:
-    _require(source.is_file(), "Source EPUB must be a regular file")
+    _require(book is not None or source.is_file(), "Source EPUB must be a regular file")
     _ensure_distinct_destination(source, output, "Output")
     check_epub_output(output)
     additions = additions or {}
@@ -528,7 +527,8 @@ def _stage_members(
             source_digest = book.digest
             source_package = (book.member, book.root)
         check_file_identity(source, initial, "Source EPUB changed before editing")
-        names = {info.filename for info in archive.infolist()}
+        infos = archive.infolist()
+        names = {info.filename for info in infos}
         for name, data in additions.items():
             _require(
                 safe_member(name) and not name.endswith("/") and name not in names and name not in PROTECTION,
@@ -553,7 +553,7 @@ def _stage_members(
         del names
         expanded_size = sum(
             _replacement_size(replacements[info.filename]) if info.filename in replacements else info.file_size
-            for info in archive.infolist()
+            for info in infos
             if info.filename not in removals
         ) + sum(map(len, additions.values()))
         _require(expanded_size <= LIMIT_TOTAL, "Candidate ZIP expanded size exceeds limit")
@@ -562,16 +562,18 @@ def _stage_members(
             _require(0 <= _replacement_size(data) <= LIMIT_MEMBER, f"Replacement exceeds size limit: {name}")
         added = {name: sha256(data).hexdigest() for name, data in additions.items()}
         before = {name: member_hash(archive, name) for name in replacements.keys() | removals}
-        changed = {
-            name: digest for name, data in replacements.items() if (digest := _replacement_digest(data)) != before[name]
-        }
+        changed = {}
+        for name, data in replacements.items():
+            digest = sha256(data).hexdigest() if isinstance(data, bytes) else data.digest
+            if digest != before[name]:
+                changed[name] = digest
         _require(bool(changed or added or removals), "Replacement bytes match the source EPUB")
 
         with TemporaryDirectory(prefix=".bookrefine-", dir=output.parent) as tmp:
             staged = Path(tmp) / "candidate.epub"
             with ZipFile(staged, "x", compresslevel=EPUB_COMPRESSION_LEVEL) as out_zip:
                 out_zip.comment = archive.comment
-                for info in archive.infolist():
+                for info in infos:
                     name = info.filename
                     if name in removals:
                         continue
@@ -621,7 +623,7 @@ def _stage_members(
                     if not member.is_dir():
                         name = member.filename
                         _require(
-                            expected.get(name) == member_hash(out_zip, name),
+                            expected.get(name) == member_hash(out_zip, member),
                             f"Written archive members differ from requested replacements: {name}",
                         )
                         remaining -= 1
@@ -644,7 +646,6 @@ def _stage_members(
 
 def _deliver_edit(source: Path, output: Path, edit: _StagedEdit) -> None:
     verify_file(source, edit.source.digest, "Source EPUB changed during editing", identity=edit.source_identity)
-    check_file_identity(source, edit.source_identity, "Source EPUB changed during editing")
     check_file_identity(edit.path, edit.identity, "Candidate EPUB changed before delivery")
     output.hardlink_to(edit.path)
 
@@ -713,45 +714,58 @@ def _compare_reading(
     preserve_links: bool,
 ) -> None:
     readings: dict[tuple[str, str, bool], tuple[str | None, str | None]] = {}
-    src_spine, src_text, src_links, src_skipped = _spine_and_docs(
+    src_spine, src_docs, src_skipped = _spine_and_docs(
         source, readings, read_text=preserve_text, read_links=preserve_links
     )
-    cand_spine, cand_text, cand_links, cand_skipped = _spine_and_docs(
+    cand_spine, cand_docs, cand_skipped = _spine_and_docs(
         candidate, readings, read_text=preserve_text, read_links=preserve_links
     )
     if preserve_spine:
         report["spine_unchanged"] = src_spine == cand_spine
         _require(report["spine_unchanged"], "Reading order or page progression changed")
     if preserve_text or preserve_links:
-        report["skipped_reading_docs"] = sorted(set(src_skipped) | set(cand_skipped))
-    for enabled, label, old, new, message in (
-        (preserve_text, "text", src_text, cand_text, "Reading text or block structure"),
-        (preserve_links, "link", src_links, cand_links, "Reading links or link targets"),
+        report["skipped_reading_docs"] = sorted(src_skipped | cand_skipped)
+    inspected = src_docs.keys() | cand_docs.keys()
+    missing = (None, None)
+    for index, (enabled, label, message) in enumerate(
+        (
+            (preserve_text, "text", "Reading text or block structure"),
+            (preserve_links, "link", "Reading links or link targets"),
+        )
     ):
         if not enabled:
             continue
-        _require(bool(old) and bool(new), f"No inspectable spine XHTML {label} for fidelity check")
-        inspected = old.keys() | new.keys()
+        _require(bool(src_docs) and bool(cand_docs), f"No inspectable spine XHTML {label} for fidelity check")
         if label == "text":
             report["inspected_reading_docs"] = sorted(inspected)
-        changes = sorted(member for member in inspected if old.get(member) != new.get(member))
+        changes = sorted(
+            member
+            for member in inspected
+            if src_docs.get(member, missing)[index] != cand_docs.get(member, missing)[index]
+        )
         report[f"reading_{label}_changes"] = changes
         if changes:
             raise ValueError(f"{message} changed in: {', '.join(changes)}")
 
 
 def run_epubcheck(book: Path, report: Path, executable: str = "epubcheck") -> Diagnostics:
+    log = report.with_suffix(".log")
+    had_log = log.exists(follow_symlinks=False)
     try:
         return _run_epubcheck(book, report, executable, max_output=LIMIT_CHECK_OUTPUT, timeout=EPUBCHECK_TIMEOUT)
-    except CommandError:
+    except CommandError as error:
+        error.stage = "epubcheck"
+        if error.report is None and not had_log and log.is_file(follow_symlinks=False):
+            error.report = log
         raise
+    except FileExistsError:
+        raise CommandError("Choose unused EPUBCheck report paths", "OUTPUT_CONFLICT", stage="epubcheck") from None
     except (OSError, ValueError, RuntimeError) as error:
-        log = report.with_suffix(".log")
         raise CommandError(
             str(error),
             "EPUBCHECK_FAILED",
             stage="epubcheck",
-            report=log if log.is_file(follow_symlinks=False) else None,
+            report=log if not had_log and log.is_file(follow_symlinks=False) else None,
         ) from None
 
 
@@ -788,7 +802,6 @@ def _source_diagnostics(book: CheckedPackage, report_dir: Path) -> Diagnostics:
         return run_epubcheck(source, report_dir / "source.json")
     # The source digest was taken from this open package. Its identity still has to match.
     check_file_identity(source, book.identity, "Source EPUB changed after validation")
-    _require(cached.report.is_file(), "Original EPUBCheck report changed after validation")
     verify_file(cached.report, cached.report_digest, "Original EPUBCheck report changed after validation")
     report_dir.mkdir(parents=True, exist_ok=True)
     if any((report_dir / name).exists(follow_symlinks=False) for name in ("source.json", "source.log")):
@@ -798,7 +811,7 @@ def _source_diagnostics(book: CheckedPackage, report_dir: Path) -> Diagnostics:
             {
                 "source_sha256": digest,
                 "checker_version": cached.diagnostics.version,
-                "report": str(cached.report.resolve()),
+                "report": str(cached.report),
                 "report_sha256": cached.report_digest,
             },
             report,
@@ -860,12 +873,13 @@ def validate_edit(
             after = run_epubcheck(edit.path, candidate_report)
             try:
                 assert_no_new_diagnostics(before, after)
-            except ValueError as error:
-                raise CommandError(str(error), "EPUBCHECK_FAILED", stage="epubcheck", report=candidate_report) from None
+            except CommandError as error:
+                error.stage, error.report = "epubcheck", candidate_report
+                raise
             if after.occurrences and (not allow_existing_diagnostics or phase == "migration"):
                 raise CommandError(
                     f"{phase.capitalize()} has residual EPUBCheck diagnostics; review reports before delivery",
-                    "EPUBCHECK_FAILED" if phase == "migration" else "REVIEW_REQUIRED",
+                    "EPUBCHECK_DIAGNOSTICS" if phase == "migration" else "REVIEW_REQUIRED",
                     stage="epubcheck",
                     report=candidate_report,
                 )

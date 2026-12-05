@@ -10,7 +10,6 @@ METADATA_FIELDS = ("title", "creator", "language", "publisher", "description", "
 
 @dataclass(frozen=True, slots=True)
 class ManifestEntry:
-    identifier: str
     href: str
     media_type: str
     properties: frozenset[str]
@@ -37,17 +36,15 @@ class PackageIndex:
             if identifier in self.by_id:
                 raise ValueError(f"Duplicate OPF manifest id: {identifier!r}")
             self.by_id[identifier] = ManifestEntry(
-                identifier,
                 element.get("href", ""),
                 element.get("media-type", ""),
                 frozenset(element.get("properties", "").split()),
                 element,
             )
-        self.items = tuple(self.by_id.values())
         self.refs = tuple(self.spine.iterchildren(f"{{{OPF}}}itemref"))
 
     def with_property(self, name: str) -> list[ManifestEntry]:
-        return [item for item in self.items if name in item.properties]
+        return [item for item in self.by_id.values() if name in item.properties]
 
     def fixed_layout(self, ref: etree._Element) -> bool:
         properties = ref.get("properties", "").split()

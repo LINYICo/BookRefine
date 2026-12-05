@@ -43,5 +43,14 @@ def print_result(result: dict, *, file: TextIO | None = None) -> None:
 
 class ArgumentParser(argparse.ArgumentParser):
     def error(self, message: str) -> Never:
-        print_error(CommandError("Invalid arguments. Use --help for usage.", "INVALID_ARGUMENTS"), "arguments")
+        # Argparse includes raw input in several errors. Expose only syntax and declared argument names.
+        label, _, detail = message.partition(": ")
+        diagnostic = "Invalid arguments. Use --help for usage."
+        if label.startswith("argument ") and detail.startswith(("invalid ", "expected ")):
+            diagnostic = f"{label.capitalize()}: {detail.split(': ', 1)[0]}."
+        elif label == "the following arguments are required":
+            diagnostic = f"Missing required arguments: {detail}."
+        elif label == "unrecognized arguments":
+            diagnostic = "Unrecognized arguments."
+        print_error(CommandError(diagnostic, "INVALID_ARGUMENTS"), "arguments")
         self.exit(2)
