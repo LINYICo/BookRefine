@@ -51,7 +51,10 @@ def test_check_rejects_a_script_that_differs_from_the_git_snapshot(snapshot):
 
 @pytest.mark.parametrize("previous_release", [False, True], ids=["fresh", "existing-release"])
 @pytest.mark.parametrize("status", [0, 47], ids=["passing-checks", "failed-checks"])
-def test_local_checks_only_copy_verified_release_files(snapshot, tmp_path, monkeypatch, previous_release, status):
+@pytest.mark.parametrize("audit", [False, True], ids=["without-audit", "with-audit"])
+def test_local_checks_only_copy_verified_release_files(
+    snapshot, tmp_path, monkeypatch, previous_release, status, audit
+):
     repo, tree = snapshot
     scratch_parent = tmp_path / "scratch"
     scratch_parent.mkdir()
@@ -71,6 +74,10 @@ case "$1${2:-}" in
     done
     ;;
   pipfreeze|pipcheck) ;;
+  audit--project)
+    test "$*" = 'audit --project bookrefine --locked --no-dev'
+    echo 'Simulated dependency audit'
+    ;;
   *) exit 91 ;;
 esac
 """
@@ -108,6 +115,7 @@ fi
     monkeypatch.setenv("TEST_PYTHON", sys.executable)
     monkeypatch.setenv("TEST_STATUS", str(status))
     monkeypatch.setenv("TMPDIR", str(scratch_parent))
+    monkeypatch.setenv("BOOKREFINE_AUDIT_SECURITY", str(int(audit)))
     if previous_release:
         for name in RELEASE_FILES:
             (repo / name).write_text(name)
@@ -116,6 +124,7 @@ fi
 
     assert result.returncode == status, result.stderr
     assert f"Source: {tree}" in result.stdout
+    assert ("Simulated dependency audit" in result.stdout) == (audit and status == 0)
     assert list(scratch_parent.iterdir()) == []
     assert not (repo / "release-environment.txt").exists()
     assert not (repo / "release-notes.md").exists()
@@ -128,7 +137,7 @@ fi
         assert acceptance["source_type"] == "tree"
         assert acceptance["archive_sha256"] == digest
         assert acceptance["tests"]["passed"] == 1
-        assert acceptance["checks"]["security_audit"] == "not_run"
+        assert acceptance["checks"]["security_audit"] == ("pass" if audit else "not_run")
     else:
         assert "Simulated failed release acceptance" in result.stderr
     if status and previous_release:

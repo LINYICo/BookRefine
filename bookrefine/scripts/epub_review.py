@@ -60,7 +60,7 @@ def stage_members(
 def _preview_document(archive: ZipFile, member: str) -> etree._Element | None:
     try:
         return epub_safe.parse_xml(epub_safe.read_xml_member(archive, member)).getroot()
-    except (ValueError, etree.XMLSyntaxError):
+    except ValueError, etree.XMLSyntaxError:
         return None
 
 

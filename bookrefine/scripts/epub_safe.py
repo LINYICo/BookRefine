@@ -515,9 +515,7 @@ def _replace_members(
         added = {name: sha256(data).hexdigest() for name, data in additions.items()}
         before = {name: member_hash(archive, name) for name in replacements.keys() | removals}
         changed = {
-            name: digest
-            for name, data in replacements.items()
-            if (digest := _replacement_digest(data)) != before[name]
+            name: digest for name, data in replacements.items() if (digest := _replacement_digest(data)) != before[name]
         }
         _require(bool(changed or added or removals), "Replacement bytes match the source EPUB")
 

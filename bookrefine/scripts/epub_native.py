@@ -133,7 +133,10 @@ def run_native(
         manifest = Path(folder) / "request.json"
         report = Path(folder) / "result.json"
         request: dict[str, object] = {
-            "version": PREVIEW_PROTOCOL_VERSION, "mode": mode, "types": types, "members": members
+            "version": PREVIEW_PROTOCOL_VERSION,
+            "mode": mode,
+            "types": types,
+            "members": members,
         }
         if mode == "layout":
             request["viewport"] = {"widths": VIEWPORT_WIDTHS, "height": VIEWPORT_HEIGHT}

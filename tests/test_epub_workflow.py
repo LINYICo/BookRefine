@@ -296,6 +296,7 @@ def test_non_xhtml_spine_is_not_reported_as_complete(tmp_path, monkeypatch):
     assert result["coverage"]["completed_measurements"] == 2
     assert result["coverage"]["whole_book_layout_verified"] is False
 
+
 def test_migrate_then_edit_reuses_verified_epubcheck_result(tmp_path, monkeypatch, capsys):
     source = tmp_path / "source.epub"
     output = tmp_path / "output.epub"
@@ -316,6 +317,7 @@ def test_migrate_then_edit_reuses_verified_epubcheck_result(tmp_path, monkeypatc
     assert reused["report"] == str((reports / "migration" / "migration.json").resolve())
     assert reused["checker_version"]
     assert reused["report_sha256"] == epub_safe.sha256_file(reports / "migration" / "migration.json")
+
 
 def test_preview_staging_prioritizes_requested_page(tmp_path, monkeypatch):
     archive_path = tmp_path / "resources.zip"
@@ -396,7 +398,7 @@ def test_layout_rejects_empty_spine(tmp_path, monkeypatch):
 
 def test_native_report_rejects_excessive_raster_dimensions():
     records = [{"member": "image.png", "status": "ok", "dimensions": [4000, 2000], "frame_count": 1}]
-    with pytest.raises(ValueError, match="Native image measurement"):
+    with pytest.raises(ValueError, match="^Invalid native image measurement$"):
         validate_native_report("raster", records, {"image.png": "image/png"}, ())
     validate_native_report("raster", records, {"image.png": "image/png"}, ("image.png",))
 

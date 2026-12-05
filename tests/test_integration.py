@@ -573,6 +573,7 @@ assert not a.has_errors
         timeout=120,
     )
 
+
 def test_validate_edit_delivers_exact_structural_removal(tmp_path):
     source = tmp_path / "source.epub"
     augmented = tmp_path / "augmented.epub"

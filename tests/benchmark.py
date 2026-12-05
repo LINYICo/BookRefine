@@ -9,6 +9,7 @@ from pathlib import Path
 from statistics import median
 from tempfile import TemporaryDirectory
 from time import perf_counter
+from typing import TypedDict
 
 from bookrefine.scripts.epub_safe import checked_package, sha256_file, verify_file
 from bookrefine.scripts.process_support import process_environment
@@ -16,8 +17,14 @@ from bookrefine.scripts.process_support import process_environment
 SKILL = Path(__file__).resolve().parents[1] / "bookrefine"
 
 
+class Trial(TypedDict):
+    seconds: float
+    exit_code: int | None
+    status: str
+
+
 def measure(source: Path, operation: str, repeat: int, original_title: str | None = None) -> dict:
-    trials = []
+    trials: list[Trial] = []
     for index in range(repeat):
         with TemporaryDirectory(prefix="bookrefine-benchmark-") as folder:
             work = Path(folder)

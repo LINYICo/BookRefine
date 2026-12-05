@@ -515,6 +515,7 @@ def test_verified_member_fingerprints_reuse_and_reject_changed_bytes(tmp_path, m
     with pytest.raises(ValueError, match="changed after member verification"):
         epub_safe.compare_epubs(source, candidate, _verified=fingerprints)
 
+
 @pytest.mark.parametrize(
     ("first", "second"),
     [("OPS/A.xhtml", "OPS/a.xhtml"), ("OPS/Caf\u00e9/a.xhtml", "OPS/Cafe\u0301/b.xhtml"), ("OPS/a", "OPS/A/b")],
@@ -587,9 +588,7 @@ def test_validate_edit_rejects_stale_digest_before_external_checks(tmp_path, mon
 def test_metadata_phase_cannot_disable_fidelity_checks(tmp_path):
     source, output = tmp_path / "source.epub", tmp_path / "output.epub"
     with pytest.raises(ValueError, match="require all fidelity checks"):
-        epub_safe.validate_edit(
-            source, output, tmp_path / "reports", "metadata", "0" * 64, {}, preserve_text=False
-        )
+        epub_safe.validate_edit(source, output, tmp_path / "reports", "metadata", "0" * 64, {}, preserve_text=False)
 
 
 def test_candidate_size_limit_checked_before_staging(tmp_path, monkeypatch):
@@ -638,9 +637,7 @@ def test_fidelity_rejects_multiple_package_renditions(tmp_path):
             b'<rootfile full-path="OPS/other.opf" media-type="application/oebps-package+xml"/></rootfiles>',
         )
         package = archive.read("OPS/package.opf")
-    epub_safe.replace_members(
-        source, candidate, {epub_safe.CONTAINER: container}, additions={"OPS/other.opf": package}
-    )
+    epub_safe.replace_members(source, candidate, {epub_safe.CONTAINER: container}, additions={"OPS/other.opf": package})
     with pytest.raises(ValueError, match="single OPF package"):
         epub_safe.compare_epubs(source, candidate, preserve_spine=True)
 
@@ -720,11 +717,11 @@ def test_fidelity_requires_xhtml_document_root(tmp_path):
 @pytest.mark.parametrize(
     ("old", "new"),
     [
-        (b'<html ', b'<html xml:base="other/" '),
+        (b"<html ", b'<html xml:base="other/" '),
         (b"</head>", b'<base href="other/"/></head>'),
         (b'src="figure.png"', b'src="figure.png" srcset="other.png 2x"'),
         (b'id="fn1"', b'id="fn1" xml:id="other"'),
-        (b'<body>', b'<body xml:base="other/">'),
+        (b"<body>", b'<body xml:base="other/">'),
     ],
 )
 def test_link_fidelity_includes_base_and_resource_attributes(tmp_path, old, new):

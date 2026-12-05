@@ -11,16 +11,19 @@ from .epub_paths import _require
 
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
 _IDENTIFIER_ATTRIBUTES = frozenset({"id", "{http://www.w3.org/XML/1998/namespace}id"})
-_LINK_ATTRIBUTES = frozenset(
-    {
-        "href",
-        "src",
-        "srcset",
-        "poster",
-        "{http://www.w3.org/1999/xlink}href",
-        "{http://www.w3.org/XML/1998/namespace}base",
-    }
-) | _IDENTIFIER_ATTRIBUTES
+_LINK_ATTRIBUTES = (
+    frozenset(
+        {
+            "href",
+            "src",
+            "srcset",
+            "poster",
+            "{http://www.w3.org/1999/xlink}href",
+            "{http://www.w3.org/XML/1998/namespace}base",
+        }
+    )
+    | _IDENTIFIER_ATTRIBUTES
+)
 _XHTML_BASE = "{http://www.w3.org/1999/xhtml}base"
 _XHTML_HEAD = "{http://www.w3.org/1999/xhtml}head"
 _XML_BASE = "{http://www.w3.org/XML/1998/namespace}base"

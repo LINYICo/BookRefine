@@ -150,6 +150,7 @@ def test_failed_native_build_leaves_no_cached_executable(source, toolchain):
     toolchain.error = None
     assert native.native_binary(source).read_bytes() == source.read_bytes()
 
+
 def test_prune_native_cache_keeps_recent_helpers_and_unrelated_files(tmp_path, monkeypatch):
     directory = tmp_path / "cache"
     directory.mkdir(mode=0o700)
